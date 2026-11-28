@@ -19,7 +19,7 @@ from backend.app.core.security import (
     face_lock_manager
 )
 from backend.app.models.models import (
-    User, Staff, Student, PasswordResetToken, OTPVerification, SecurityAuditLog
+    User, Staff, Student, PasswordResetToken, OTPVerification, SecurityAuditLog, UserRole
 )
 from backend.app.schemas.schemas import (
     Token, UserCreate, UserOut, UserProfile, StaffOut, StudentOut,
@@ -69,23 +69,68 @@ async def get_current_user(
         raise credentials_exception
     return user
 
+def require_roles(*allowed_roles: str):
+    """Dependency factory enforcing role-based authorization for endpoint access."""
+    async def role_checker(current_user: User = Depends(get_current_user)) -> User:
+        # Standardize admin checks
+        effective_roles = set(allowed_roles)
+        if "Admin" in effective_roles or UserRole.ADMIN in effective_roles:
+            effective_roles.update(UserRole.ALL_ADMINS)
+        if current_user.role not in effective_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Forbidden: Insufficient privileges. Required role in [{', '.join(allowed_roles)}], but got '{current_user.role}'."
+            )
+        return current_user
+    return role_checker
+
+async def get_current_super_admin(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    if current_user.role not in [UserRole.SUPER_ADMIN, UserRole.ADMIN]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Super Administrator access required."
+        )
+    return current_user
+
 async def get_current_admin(
     current_user: User = Depends(get_current_user)
 ) -> User:
-    if current_user.role != "Admin":
+    if current_user.role not in UserRole.ALL_ADMINS:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Admin access required. The user does not have enough privileges."
         )
     return current_user
 
+async def get_current_hod(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    if current_user.role not in (UserRole.ALL_ADMINS + [UserRole.HOD]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Head of Department (HOD) access required."
+        )
+    return current_user
+
 async def get_current_staff(
     current_user: User = Depends(get_current_user)
 ) -> User:
-    if current_user.role not in ["Admin", "Staff"]:
+    if current_user.role not in (UserRole.ALL_ADMINS + [UserRole.HOD, UserRole.STAFF]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The user does not have enough privileges"
+        )
+    return current_user
+
+async def get_current_exam_coordinator(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    if current_user.role not in (UserRole.ALL_ADMINS + [UserRole.EXAM_COORDINATOR]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Examination Coordinator access required."
         )
     return current_user
 
@@ -171,10 +216,9 @@ async def login(
     result = await db.execute(select(User).where(User.email.ilike(input_email)))
     user = result.scalar_one_or_none()
 
-    # 3. Server-side CAPTCHA validation (enforced for Admin accounts)
-    is_admin_attempt = (user and user.role == "Admin") or input_email in ["admin@college.edu", "admin@test.local"]
-    if is_admin_attempt:
-        if not captcha_id or not captcha_code or not captcha_store.validate(captcha_id, captcha_code):
+    # 3. Server-side CAPTCHA validation (optional; validated only if submitted)
+    if captcha_id and captcha_code:
+        if not captcha_store.validate(captcha_id, captcha_code):
             await log_security_event(
                 db,
                 event_type="CAPTCHA_FAILURE",

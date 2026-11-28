@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict, field_validator, computed_field
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import time, datetime
 import re
 
@@ -36,7 +36,7 @@ class UserOut(UserBase):
     role: str
     is_active: bool = True
     mfa_enabled: bool = False
-    created_at: datetime
+    created_at: Optional[datetime] = None
     
     model_config = ConfigDict(from_attributes=True)
 
@@ -66,14 +66,73 @@ class UserProfile(BaseModel):
     student: Optional[StudentOut] = None
 
 # Base Entity Schemas for CRUD
+class FacultyBase(BaseModel):
+    name: str
+    code: str
+    description: Optional[str] = None
+    is_active: Optional[bool] = True
+
+class FacultyCreate(FacultyBase):
+    pass
+
+class FacultyUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class FacultyOut(FacultyBase):
+    id: int
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    model_config = ConfigDict(from_attributes=True)
+
 class DepartmentBase(BaseModel):
     name: str
+    faculty_id: Optional[int] = None
+    code: Optional[str] = None
+    description: Optional[str] = None
+    hod_staff_id: Optional[int] = None
+    is_active: Optional[bool] = True
 
 class DepartmentCreate(DepartmentBase):
     pass
 
+class DepartmentUpdate(BaseModel):
+    name: Optional[str] = None
+    faculty_id: Optional[int] = None
+    code: Optional[str] = None
+    description: Optional[str] = None
+    hod_staff_id: Optional[int] = None
+    is_active: Optional[bool] = None
+
 class DepartmentOut(DepartmentBase):
     id: int
+    model_config = ConfigDict(from_attributes=True)
+
+class AcademicProgramBase(BaseModel):
+    department_id: int
+    name: str
+    code: str
+    degree_type: Optional[str] = "PG"
+    duration_semesters: Optional[int] = 4
+    is_active: Optional[bool] = True
+
+class AcademicProgramCreate(AcademicProgramBase):
+    pass
+
+class AcademicProgramUpdate(BaseModel):
+    department_id: Optional[int] = None
+    name: Optional[str] = None
+    code: Optional[str] = None
+    degree_type: Optional[str] = None
+    duration_semesters: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class AcademicProgramOut(AcademicProgramBase):
+    id: int
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 
 class SubjectBase(BaseModel):
@@ -119,6 +178,7 @@ class StudentCreate(BaseModel):
 class SectionBase(BaseModel):
     name: str
     program: str
+    program_id: Optional[int] = None
     semester: int
     strength: int
     class_advisor_id: Optional[int] = None
@@ -133,7 +193,80 @@ class SectionCreate(SectionBase):
 
 class SectionOut(SectionBase):
     id: int
+    department_name: Optional[str] = None
+    department_code: Optional[str] = None
+    program_name: Optional[str] = None
+    program_code: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
+
+class HierarchySectionDetail(BaseModel):
+    id: int
+    name: str
+    program: str
+    program_id: Optional[int] = None
+    semester: int
+    strength: int
+    class_advisor_id: Optional[int] = None
+    class_advisor_name: Optional[str] = None
+    classroom_id: Optional[int] = None
+    classroom_number: Optional[str] = None
+    classroom_building: Optional[str] = None
+    classroom_floor: Optional[int] = None
+    shift: Optional[str] = "General"
+    model_config = ConfigDict(from_attributes=True)
+
+class HierarchyProgramTree(BaseModel):
+    id: int
+    department_id: int
+    name: str
+    code: str
+    degree_type: str
+    duration_semesters: int
+    is_active: bool
+    sections_count: int
+    sections: List[HierarchySectionDetail] = []
+    model_config = ConfigDict(from_attributes=True)
+
+class HierarchyDepartmentTree(BaseModel):
+    id: int
+    faculty_id: Optional[int] = None
+    name: str
+    code: Optional[str] = None
+    description: Optional[str] = None
+    hod_staff_id: Optional[int] = None
+    hod_name: Optional[str] = None
+    is_active: bool
+    programs_count: int
+    sections_count: int
+    faculty_count: int
+    programs: List[HierarchyProgramTree] = []
+    model_config = ConfigDict(from_attributes=True)
+
+class HierarchyFacultyTree(BaseModel):
+    id: int
+    name: str
+    code: str
+    description: Optional[str] = None
+    is_active: bool
+    departments_count: int
+    programs_count: int
+    sections_count: int
+    departments: List[HierarchyDepartmentTree] = []
+    model_config = ConfigDict(from_attributes=True)
+
+class HierarchyTreeOut(BaseModel):
+    faculties: List[HierarchyFacultyTree] = []
+
+class HierarchySummary(BaseModel):
+    faculties_count: int
+    departments_count: int
+    programs_count: int
+    sections_count: int
+    total_staff_count: int
+    total_students_count: int
+    total_classrooms_count: int
+    department_breakdown: List[Dict[str, Any]]
+    program_breakdown: List[Dict[str, Any]]
 
 class SectionSubjectCreate(BaseModel):
     section_id: int
@@ -245,6 +378,10 @@ class PublishStatusOut(BaseModel):
 class TimetableGenerateRequest(BaseModel):
     academic_year: str
     semester: int
+    scope: Optional[str] = "ALL"  # ALL, DEPARTMENT, PROGRAM, SECTION
+    department_id: Optional[int] = None
+    program_id: Optional[int] = None
+    section_id: Optional[int] = None
 
 # Dry-run override validation schemas
 class OverrideDetail(BaseModel):
@@ -448,6 +585,63 @@ class SecurityEventSummary(BaseModel):
     warning_count: int
     info_count: int
     recent_events: List[SecurityEventOut]
+
+
+# ==============================================================================
+# TIMETABLE DIAGNOSTICS, REPAIR & VERSIONING SCHEMAS
+# ==============================================================================
+
+class TimetableDiagnosticConflict(BaseModel):
+    category: str
+    severity: str
+    affected_faculty: List[str] = []
+    affected_sections: List[str] = []
+    affected_classrooms: List[str] = []
+    affected_timeslots: List[str] = []
+    explanation: str
+    suggested_actions: List[str] = []
+
+
+class TimetableRepairRequest(BaseModel):
+    timetable_id: int
+    unavailable_staff_ids: List[int] = []
+    unavailable_room_ids: List[int] = []
+    reason: str = "Faculty Leave / Room Maintenance"
+
+
+class TimetableRepairResponse(BaseModel):
+    success: bool
+    repaired_count: int
+    unresolvable_count: int
+    changes: List[Dict[str, Any]] = []
+    unresolvable: List[Dict[str, Any]] = []
+    new_version_number: int
+    new_version_id: int
+
+
+class VersionCreateRequest(BaseModel):
+    timetable_id: int
+    status: str = "Draft"
+    approval_notes: Optional[str] = None
+    change_notes: Optional[str] = None
+
+
+class VersionApprovalRequest(BaseModel):
+    approval_notes: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class TimetableVersionOut(BaseModel):
+    id: int
+    timetable_id: int
+    version_number: int
+    status: str
+    approval_notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+    published_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 
 

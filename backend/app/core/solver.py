@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.models import (
     Section, Subject, Staff, Classroom, TimeSlot,
-    SectionSubject, Timetable, TimetableDetail, PreAllocatedSlot
+    SectionSubject, Timetable, TimetableDetail, PreAllocatedSlot, AcademicProgram
 )
 
 logger = logging.getLogger(__name__)
@@ -69,17 +69,68 @@ def distribute_slots_hamilton(items_with_weights, total_slots):
 async def generate_timetable_csp(
     db: AsyncSession,
     academic_year: str,
-    semester: int
+    semester: int,
+    scope: str = "ALL",
+    department_id: int | None = None,
+    program_id: int | None = None,
+    section_id: int | None = None
 ) -> dict:
     """
-    Generates a conflict-free timetable for all sections in the given academic year and semester
+    Generates a conflict-free timetable for sections in the given academic year and semester
     using Google OR-Tools CP-SAT Solver. Fully deterministic and reproducible.
+    Supports scopes: ALL, DEPARTMENT, PROGRAM, SECTION.
+    Protects already published timetables of other sections when generating under a sub-scope.
     """
-    # 1. Fetch data from DB - ordered by ID for deterministic solver state
+    # 1. Fetch all sections for the semester - ordered by ID for deterministic solver state
     result_sections = await db.execute(
         select(Section).where(Section.semester == semester).order_by(Section.id)
     )
-    sections = result_sections.scalars().all()
+    all_sections = result_sections.scalars().all()
+
+    # Filter target sections according to scope
+    scope_upper = (scope or "ALL").upper()
+    if scope_upper == "DEPARTMENT" and department_id:
+        res_progs = await db.execute(select(AcademicProgram).where(AcademicProgram.department_id == department_id))
+        dept_prog_ids = {p.id for p in res_progs.scalars().all()}
+        sections = [s for s in all_sections if s.program_id in dept_prog_ids]
+    elif scope_upper == "PROGRAM" and program_id:
+        sections = [s for s in all_sections if s.program_id == program_id]
+    elif scope_upper == "SECTION" and section_id:
+        sections = [s for s in all_sections if s.id == section_id]
+    else:
+        sections = list(all_sections)
+
+    if not sections:
+        return {
+            "success": False,
+            "message": f"No sections found for semester {semester} matching scope '{scope}'."
+        }
+
+    # Identify outside sections whose published timetables must be safeguarded
+    target_section_ids = {s.id for s in sections}
+    outside_sections = [s for s in all_sections if s.id not in target_section_ids]
+    locked_staff_slots = set()
+    locked_room_slots = set()
+
+    if outside_sections:
+        outside_sec_ids = [s.id for s in outside_sections]
+        active_tt_res = await db.execute(
+            select(Timetable).where(
+                Timetable.section_id.in_(outside_sec_ids),
+                Timetable.is_active == True
+            )
+        )
+        active_tts = active_tt_res.scalars().all()
+        active_tt_ids = [tt.id for tt in active_tts]
+        if active_tt_ids:
+            details_res = await db.execute(
+                select(TimetableDetail).where(TimetableDetail.timetable_id.in_(active_tt_ids))
+            )
+            for d in details_res.scalars().all():
+                if d.staff_id and d.timeslot_id:
+                    locked_staff_slots.add((d.staff_id, d.timeslot_id))
+                if d.classroom_id and d.timeslot_id:
+                    locked_room_slots.add((d.classroom_id, d.timeslot_id))
 
     result_classrooms = await db.execute(
         select(Classroom).where(Classroom.is_available == True).order_by(Classroom.id)
@@ -206,10 +257,11 @@ async def generate_timetable_csp(
 
     # 3. Link Timeslot Room Assignment (Y) to Homeroom (Z) / Lab Classrooms depending on slot type (Theory vs Lab)
     for s in sections:
-        if s.program in ["MCA", "MCA_GENAI", "MSC"]:
-            s_lab_room_ids = fsh1_labs
-        else:
+        prog_upper = (s.program or "").upper()
+        if "BCA" in prog_upper:
             s_lab_room_ids = fsh2_labs
+        else:
+            s_lab_room_ids = fsh1_labs
             
         if not s_lab_room_ids:
             s_lab_room_ids = [r.id for r in classrooms]
@@ -287,7 +339,26 @@ async def generate_timetable_csp(
 
     for (staff_id, t_id) in sorted(staff_timeslot_vars.keys()):
         vars_list = staff_timeslot_vars[(staff_id, t_id)]
-        model.AddAtMostOne(vars_list)
+        if (staff_id, t_id) in locked_staff_slots:
+            for v in vars_list:
+                model.Add(v == 0)
+        else:
+            model.AddAtMostOne(vars_list)
+
+    # Constraint 3B: Staff Weekly Workload Cap (Seniority-based Workload Protection)
+    # Ensure no staff member is scheduled for more periods in a week than their max_weekly_hours
+    staff_ids_all = list({ss.assigned_staff_id for ss in section_subjects if ss.assigned_staff_id})
+    res_staff = await db.execute(select(Staff).where(Staff.id.in_(staff_ids_all)))
+    staff_dict = {s.id: s for s in res_staff.scalars().all()}
+    for s_id in staff_ids_all:
+        stf = staff_dict.get(s_id)
+        if stf and stf.max_weekly_hours and stf.max_weekly_hours > 0:
+            all_staff_weekly_vars = []
+            for t in timeslots:
+                if t.slot_type != "Break" and (s_id, t.id) in staff_timeslot_vars:
+                    all_staff_weekly_vars.extend(staff_timeslot_vars[(s_id, t.id)])
+            if all_staff_weekly_vars:
+                model.Add(sum(all_staff_weekly_vars) <= stf.max_weekly_hours)
 
     # Constraint 4: Room Contention
     # A classroom cannot hold more than 1 section at the same timeslot
@@ -297,7 +368,11 @@ async def generate_timetable_csp(
 
     for (r_id, t_id) in sorted(room_timeslot_vars.keys()):
         vars_list = room_timeslot_vars[(r_id, t_id)]
-        model.AddAtMostOne(vars_list)
+        if (r_id, t_id) in locked_room_slots:
+            for v in vars_list:
+                model.Add(v == 0)
+        else:
+            model.AddAtMostOne(vars_list)
 
     # Constraint 5: Physical Allocation
     # Regular timeslots: if a class is scheduled, a room must be assigned
@@ -541,12 +616,11 @@ async def generate_timetable_csp(
 
     # 5. Run Solver - Configured with safe thread count to prevent cloud resource throttling, OOM kills, and 502 Bad Gateway timeouts
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 20.0
+    solver.parameters.max_time_in_seconds = 30.0
     
-    # Restrict to at most 2 workers to fit cloud RAM limits (< 512MB) and finish within gateway timeouts
     import os
     cpu_count = os.cpu_count() or 1
-    solver.parameters.num_search_workers = min(2, cpu_count)
+    solver.parameters.num_search_workers = min(4, cpu_count)
     
     solver.parameters.interleave_search = True
     status = solver.Solve(model)
@@ -693,6 +767,7 @@ async def generate_timetable_csp(
         await db.commit()
         return {
             "success": True,
+            "status": solver.StatusName(status),
             "message": f"Successfully generated conflict-free timetables for {len(sections)} sections.",
             "timetables_count": len(saved_timetables),
             "metrics": metrics

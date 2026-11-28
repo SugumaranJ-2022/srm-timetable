@@ -4,8 +4,9 @@ import DataGrid from '../components/DataGrid';
 import { 
   Plus, Upload, ShieldAlert, CheckCircle, GraduationCap, Home, BookOpen, Layers, 
   FileSpreadsheet, Download, Info, Database, ChevronDown, ChevronUp, Users, AlertTriangle, Trash2, Calendar,
-  Lock, Unlock, Send, Sparkles, Globe, Check, Pencil
+  Lock, Unlock, Send, Globe, Check, Pencil
 } from 'lucide-react';
+import { renderGroupedSectionOptions } from '../utils/sectionGrouping';
 
 const VALID_SUB_TABS = ['ug_prealloc', 'staff', 'classrooms', 'subjects', 'sections', 'mappings'];
 
@@ -1217,11 +1218,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
                       className="w-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-slate-750 rounded-xl px-3 py-2 text-slate-850 dark:text-slate-200 focus:ring-1 focus:ring-amber-500 focus:outline-none"
                     >
                       <option value="">-- Select Class --</option>
-                      {sections.map(s => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.program})
-                        </option>
-                      ))}
+                      {renderGroupedSectionOptions(sections, 'ALL', s => `${s.name} (${s.program})`)}
                     </select>
                   </div>
 
@@ -1674,9 +1671,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
                     className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-850 dark:text-slate-200 focus:ring-2 focus:ring-brand-500 text-sm"
                   >
                     <option value="">Select Section</option>
-                    {sections.map(s => (
-                      <option key={s.id} value={s.id}>{s.name} (Sem {s.semester})</option>
-                    ))}
+                    {renderGroupedSectionOptions(sections, 'ALL', s => `${s.name} (Sem ${s.semester})`)}
                   </select>
                 </div>
                 <div>
@@ -2124,9 +2119,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-brand-500"
                     >
                       <option value="">Select Section</option>
-                      {sections.map(s => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
+                      {renderGroupedSectionOptions(sections, 'ALL', s => s.name)}
                     </select>
                   </div>
                   <div>

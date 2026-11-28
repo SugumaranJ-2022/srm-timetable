@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { adminApi, timetableApi } from '../services/api';
+import { adminApi, timetableApi, reportsApi } from '../services/api';
 import TimetableGrid from '../components/TimetableGrid';
 import { useAuth } from '../context/AuthContext';
-import { Printer, Download, BookOpen, AlertCircle, FileSpreadsheet } from 'lucide-react';
+import { Printer, Download, BookOpen, AlertCircle, FileSpreadsheet, FileText, Filter } from 'lucide-react';
+import { renderGroupedSectionOptions, categorizeSection } from '../utils/sectionGrouping';
 
 const Reports = () => {
   const { user, profile } = useAuth();
   
   const [sections, setSections] = useState([]);
   const [staff, setStaff] = useState([]);
+  const [selectedDeptFilter, setSelectedDeptFilter] = useState('ALL'); // 'ALL' | 'CA' | 'CS'
   
   const [targetType, setTargetType] = useState('section'); // section or staff
   const [selectedId, setSelectedId] = useState('');
@@ -151,6 +153,29 @@ const Reports = () => {
     document.body.removeChild(link);
   };
 
+  // Official ReportLab PDF Download (Server-side generated)
+  const handleDownloadOfficialPdf = async () => {
+    if (!selectedId) return;
+    try {
+      if (targetType === 'section') {
+        await reportsApi.downloadSectionPdf(selectedId);
+      } else {
+        await reportsApi.downloadFacultyPdf(selectedId);
+      }
+    } catch (err) {
+      console.error('Failed to download official PDF:', err);
+    }
+  };
+
+  // Official openpyxl Master Excel Download (All sections)
+  const handleDownloadMasterExcel = async () => {
+    try {
+      await reportsApi.downloadMasterExcel('2026-27', 1);
+    } catch (err) {
+      console.error('Failed to download master excel:', err);
+    }
+  };
+
   // Browser Print pdf trigger
   const handlePrint = () => {
     window.print();
@@ -169,25 +194,49 @@ const Reports = () => {
           </p>
         </div>
         
-        {scheduleData.length > 0 && (
-          <div className="flex flex-wrap sm:flex-nowrap gap-3 w-full md:w-auto">
+        <div className="flex flex-wrap sm:flex-nowrap gap-2.5 w-full md:w-auto">
+          {scheduleData.length > 0 && (
+            <>
+              <button
+                onClick={handleDownloadOfficialPdf}
+                className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold transition-all text-xs shadow-md shadow-purple-600/20"
+                title="Download Official Publication Quality PDF via ReportLab"
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                Official PDF (ReportLab)
+              </button>
+
+              <button
+                onClick={handleExportCSV}
+                className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-750 dark:text-slate-200 font-semibold transition-all text-xs"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                CSV Grid
+              </button>
+            </>
+          )}
+
+          {['Admin', 'SuperAdmin', 'AcademicAdmin', 'HOD'].includes(user?.role) && (
             <button
-              onClick={handleExportCSV}
-              className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-750 dark:text-slate-200 font-semibold transition-all text-xs"
+              onClick={handleDownloadMasterExcel}
+              className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-all text-xs shadow-md shadow-emerald-600/20"
+              title="Download Complete Faculty Master Workbook with All Sections"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              Download Excel/CSV
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              Master Excel (All Sections)
             </button>
-            
+          )}
+          
+          {scheduleData.length > 0 && (
             <button
               onClick={handlePrint}
-              className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold transition-all text-xs shadow-md"
+              className="flex-1 md:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold transition-all text-xs shadow-md"
             >
               <Printer className="w-4 h-4 shrink-0" />
-              Print / Save PDF
+              Print
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Select Roster Targets - Hidden for Staff users */}
@@ -215,8 +264,55 @@ const Reports = () => {
             </div>
           </div>
 
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-655 dark:text-slate-400 mb-1.5">Select Target Profile</label>
+          <div className="md:col-span-2 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-655 dark:text-slate-400">
+                Select Target Profile
+              </label>
+
+              {/* Department Filter Selector for Sections */}
+              {targetType === 'section' && (
+                <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700/60">
+                  <span className="text-[10px] font-bold text-slate-450 dark:text-slate-400 uppercase tracking-wider pl-1.5 hidden sm:inline">
+                    Department:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDeptFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                      selectedDeptFilter === 'ALL'
+                        ? 'bg-brand-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    All ({sections.length || 22})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDeptFilter('CA')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                      selectedDeptFilter === 'CA'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-blue-700 dark:text-blue-400 hover:bg-blue-500/10'
+                    }`}
+                  >
+                    Computer Applications (16)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDeptFilter('CS')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                      selectedDeptFilter === 'CS'
+                        ? 'bg-cyan-600 text-white shadow-xs'
+                        : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10'
+                    }`}
+                  >
+                    Computer Science (6)
+                  </button>
+                </div>
+              )}
+            </div>
+
             <select
               value={selectedId}
               onChange={(e) => setSelectedId(e.target.value)}
@@ -224,9 +320,7 @@ const Reports = () => {
             >
               <option value="">-- Choose Profile --</option>
               {targetType === 'section' ? (
-                sections.map(s => (
-                  <option key={s.id} value={s.id}>{s.name} (Semester {s.semester})</option>
-                ))
+                renderGroupedSectionOptions(sections, selectedDeptFilter, s => `${s.name} (Semester ${s.semester})`)
               ) : (
                 staff.map(s => (
                   <option key={s.id} value={s.id}>{s.name} (Faculty)</option>

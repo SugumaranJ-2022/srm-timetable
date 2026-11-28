@@ -186,14 +186,49 @@ export const adminApi = {
     return api.get('/admin/download-template', { responseType: 'blob' }).then(res => res.data);
   },
 
+  downloadDepartmentTemplate: (departmentId) => {
+    return api.get(`/admin/download-department-template/${departmentId}`, { responseType: 'blob' }).then(res => res.data);
+  },
+
+  uploadDepartmentExcel: (file, departmentId, autoGenerate = true) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (departmentId) formData.append('department_id', departmentId);
+    formData.append('upload_mode', 'merge');
+    formData.append('auto_generate', auto_generate);
+    return api.post('/admin/upload-department-excel', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data);
+  },
+
+  getStats: () => api.get('/admin/stats').then(res => res.data),
+
   wipeAll: () => api.post('/admin/wipe-all').then(res => res.data)
+};
+
+// Hierarchy endpoints
+export const hierarchyApi = {
+  getTree: () => api.get('/hierarchy/tree').then(res => res.data),
+  getSummary: () => api.get('/hierarchy/summary').then(res => res.data),
+  getFaculties: () => api.get('/hierarchy/faculties').then(res => res.data),
+  getDepartments: (facultyId) => api.get('/hierarchy/departments', { params: { faculty_id: facultyId } }).then(res => res.data),
+  getPrograms: (deptId) => api.get('/hierarchy/programs', { params: { department_id: deptId } }).then(res => res.data),
+  getSections: (filters = {}) => api.get('/hierarchy/sections', { params: filters }).then(res => res.data),
 };
 
 // Timetable endpoints
 export const timetableApi = {
   getPublicStaff: () => api.get('/timetables/public/staff').then(res => res.data),
   getPublicSections: () => api.get('/timetables/public/sections').then(res => res.data),
-  generate: (academicYear, semester) => api.post('/timetables/generate', { academic_year: academicYear, semester }).then(res => res.data),
+  generate: (academicYear, semester, options = {}) => 
+    api.post('/timetables/generate', { 
+      academic_year: academicYear, 
+      semester,
+      scope: options.scope || 'ALL',
+      department_id: options.department_id || null,
+      program_id: options.program_id || null,
+      section_id: options.section_id || null
+    }).then(res => res.data),
   getSectionTimetable: (sectionId, date = '') => api.get(`/timetables/section/${sectionId}${date ? `?date=${date}` : ''}`).then(res => res.data),
   getStaffTimetable: (staffId) => api.get(`/timetables/staff/${staffId}`).then(res => res.data),
   validateOverride: (timetableId, details) => api.post('/timetables/validate-override', { timetable_id: timetableId, details }).then(res => res.data),
@@ -240,6 +275,166 @@ export const calendarApi = {
   createEvent: (eventData) => api.post('/admin/calendar-events', eventData).then(res => res.data),
   deleteEvent: (eventId) => api.delete(`/admin/calendar-events/${eventId}`).then(res => res.data),
   clearEvents: () => api.delete('/admin/calendar-events-clear').then(res => res.data),
+};
+
+// Timetable Versioning, Repair & Explainable Diagnostics
+export const versionApi = {
+  explainConflicts: (academicYear = '2026-27', semester = 1) =>
+    api.get(`/timetables/diagnostics/explain?academic_year=${academicYear}&semester=${semester}`).then(res => res.data),
+  repairTimetable: (payload) =>
+    api.post('/timetables/repair', payload).then(res => res.data),
+  createVersion: (payload) =>
+    api.post('/timetables/versions/create', payload).then(res => res.data),
+  listVersions: (timetableId) =>
+    api.get(`/timetables/versions?timetable_id=${timetableId}`).then(res => res.data),
+  getVersion: (versionId) =>
+    api.get(`/timetables/versions/${versionId}`).then(res => res.data),
+  approveVersion: (versionId, notes = '') =>
+    api.post(`/timetables/versions/${versionId}/approve`, { notes }).then(res => res.data),
+  publishVersion: (versionId, notes = '') =>
+    api.post(`/timetables/versions/${versionId}/publish`, { notes }).then(res => res.data),
+  rollbackVersion: (versionId, notes = '') =>
+    api.post(`/timetables/versions/${versionId}/rollback`, { notes }).then(res => res.data),
+  compareVersions: (versionA, versionB) =>
+    api.get(`/timetables/versions/compare/${versionA}/${versionB}`).then(res => res.data),
+};
+
+// Student & Faculty Attendance Management
+export const attendanceApi = {
+  createSession: (payload) =>
+    api.post('/attendance/sessions', payload).then(res => res.data),
+  getSessions: (params = {}) =>
+    api.get('/attendance/sessions', { params }).then(res => res.data),
+  markBulk: (payload) =>
+    api.post('/attendance/mark-bulk', payload).then(res => res.data),
+  getStudentSummary: (studentId) =>
+    api.get(`/attendance/student/${studentId}/summary`).then(res => res.data),
+  getSectionReport: (sectionId, date = '') =>
+    api.get(`/attendance/section/${sectionId}/report${date ? `?date=${date}` : ''}`).then(res => res.data),
+  submitCorrection: (payload) =>
+    api.post('/attendance/corrections', payload).then(res => res.data),
+  reviewCorrection: (correctionId, payload) =>
+    api.post(`/attendance/corrections/${correctionId}/review`, payload).then(res => res.data),
+  getShortages: (threshold = 75.0) =>
+    api.get(`/attendance/shortages?threshold=${threshold}`).then(res => res.data),
+};
+
+// Faculty Leave & Absence Coverage Workflow
+export const leaveApi = {
+  applyLeave: (payload) =>
+    api.post('/leave/apply', payload).then(res => res.data),
+  getMyLeaves: () =>
+    api.get('/leave/my-leaves').then(res => res.data),
+  getAllLeaves: (status = '') =>
+    api.get(`/leave/all${status ? `?status_filter=${status}` : ''}`).then(res => res.data),
+  reviewLeave: (leaveId, payload) =>
+    api.post(`/leave/${leaveId}/review`, payload).then(res => res.data),
+  getAffectedClasses: (staffId, date) =>
+    api.get(`/leave/affected-classes?staff_id=${staffId}&date=${date}`).then(res => res.data),
+};
+
+// Classroom & Lab Reservations
+export const reservationsApi = {
+  getReservations: (params = {}) =>
+    api.get('/reservations', { params }).then(res => res.data),
+  createReservation: (payload) =>
+    api.post('/reservations', payload).then(res => res.data),
+  cancelReservation: (id) =>
+    api.delete(`/reservations/${id}`).then(res => res.data),
+};
+
+// Examination Management & Seating Allocation
+export const examinationApi = {
+  createSession: (payload) =>
+    api.post('/examinations/sessions', payload).then(res => res.data),
+  getSessions: () =>
+    api.get('/examinations/sessions').then(res => res.data),
+  generateSchedule: (sessionId) =>
+    api.post(`/examinations/sessions/${sessionId}/generate-schedule`).then(res => res.data),
+  getStudentSchedule: (registrationNumber) =>
+    api.get(`/examinations/student/${registrationNumber}/schedule`).then(res => res.data),
+  getHallChart: (sessionId, roomId) =>
+    api.get(`/examinations/sessions/${sessionId}/hall-chart?room_id=${roomId}`).then(res => res.data),
+  assignInvigilator: (payload) =>
+    api.post('/examinations/invigilators/assign', payload).then(res => res.data),
+};
+
+// AI Academic Assistant
+export const aiAssistantApi = {
+  chat: (message, conversationId = null) =>
+    api.post('/ai-assistant/chat', { message, conversation_id: conversationId }).then(res => res.data),
+  getConversations: () =>
+    api.get('/ai-assistant/conversations').then(res => res.data),
+  getMessages: (conversationId) =>
+    api.get(`/ai-assistant/conversations/${conversationId}/messages`).then(res => res.data),
+};
+
+// Academic Analytics & Forecasting
+export const analyticsApi = {
+  getDashboard: () =>
+    api.get('/analytics/dashboard').then(res => res.data),
+  getFacultyWorkload: () =>
+    api.get('/analytics/faculty-workload').then(res => res.data),
+  getClassroomUtilization: () =>
+    api.get('/analytics/classroom-utilization').then(res => res.data),
+  getAttendanceTrends: () =>
+    api.get('/analytics/attendance-trends').then(res => res.data),
+};
+
+// Reports & Document Exports (PDF & Excel)
+export const reportsApi = {
+  downloadSectionPdf: async (sectionId, date = '') => {
+    const res = await api.get(`/reports/section/${sectionId}/pdf${date ? `?date=${date}` : ''}`, {
+      responseType: 'blob'
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Section_${sectionId}_Timetable.pdf`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  },
+  downloadFacultyPdf: async (staffId) => {
+    const res = await api.get(`/reports/faculty/${staffId}/pdf`, {
+      responseType: 'blob'
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Faculty_${staffId}_Timetable.pdf`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  },
+  downloadMasterExcel: async (academicYear = '2026-27', semester = 1) => {
+    const res = await api.get(`/reports/master/excel?academic_year=${academicYear}&semester=${semester}`, {
+      responseType: 'blob'
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `SRM_Master_Timetable_${academicYear}_Sem${semester}.xlsx`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  },
+};
+
+// Notification Center
+export const notificationsApi = {
+  getNotifications: (unreadOnly = false) =>
+    api.get(`/notifications?unread_only=${unreadOnly}`).then(res => res.data),
+  getUnreadCount: () =>
+    api.get('/notifications/unread-count').then(res => res.data),
+  markRead: (id) =>
+    api.post(`/notifications/${id}/read`).then(res => res.data),
+  markAllRead: () =>
+    api.post('/notifications/mark-all-read').then(res => res.data),
+  broadcast: (payload) =>
+    api.post('/notifications/broadcast', payload).then(res => res.data),
 };
 
 export default api;

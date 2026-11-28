@@ -11,6 +11,8 @@ import TimetableGrid from './components/TimetableGrid';
 import LiveTracker from './modules/LiveTracker';
 import SubstitutionManager from './modules/SubstitutionManager';
 import CampusFloorMap from './modules/CampusFloorMap';
+import AcademicHierarchy from './modules/AcademicHierarchy';
+import NotificationCenter from './components/NotificationCenter';
 import { timetableApi, authApi } from './services/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -30,11 +32,9 @@ import {
   Calendar,
   Users,
   UserCheck,
-  Sparkles,
   KeyRound,
   RefreshCw,
   AlertTriangle,
-  RotateCcw,
   Fingerprint,
   ScanFace
 } from 'lucide-react';
@@ -49,11 +49,14 @@ const playAdminWelcomeAudio = () => {
     utterance.pitch = 1.0;
     utterance.volume = 1.0;
     utterance.onerror = (e) => {
-      console.warn("Speech synthesis playback error (handled):", e);
+      // Silently ignore browser autoplay policy restrictions (not-allowed / canceled / interrupted)
+      if (e.error === 'not-allowed' || e.error === 'canceled' || e.error === 'interrupted') {
+        return;
+      }
     };
     window.speechSynthesis.speak(utterance);
   } catch (err) {
-    console.warn("Speech synthesis unavailable or blocked:", err);
+    // Silently ignore speech synthesis restrictions
   }
 };
 
@@ -85,22 +88,28 @@ const leafVariants = (delay, duration, startLeft) => ({
 });
 
 const classTimetables = [
-  { name: "Class - MCA - A", email: "student.mcaa@college.edu", password: "Student123!" },
-  { name: "Class - MCA - B", email: "student.mcab@college.edu", password: "Student123!" },
-  { name: "Class - MCA - C", email: "student.mcac@college.edu", password: "Student123!" },
-  { name: "Class - MCA - D", email: "student.mcad@college.edu", password: "Student123!" },
-  { name: "Class - MCA - E", email: "student.mcae@college.edu", password: "Student123!" },
-  { name: "Class - MCA (Gen AI) - A", email: "student.mcagenaia@college.edu", password: "Student123!" },
-  { name: "Class - MCA (Gen AI) - B", email: "student.mcagenaib@college.edu", password: "Student123!" },
-  { name: "Class - MCA (Gen AI) - C", email: "student.mcagenaic@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc. - A", email: "student.msca@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc. - B", email: "student.mscb@college.edu", password: "Student123!" },
-  { name: "Class - BCA - A", email: "student.bcaa@college.edu", password: "Student123!" },
-  { name: "Class - BCA - B", email: "student.bcab@college.edu", password: "Student123!" },
-  { name: "Class - BCA - C", email: "student.bcac@college.edu", password: "Student123!" },
-  { name: "Class - BCA (Gen AI) - A", email: "student.bcagenaia@college.edu", password: "Student123!" },
-  { name: "Class - BCA (Gen AI) - B", email: "student.bcagenaib@college.edu", password: "Student123!" },
-  { name: "Class - BCA (Gen AI) - C", email: "student.bcagenaic@college.edu", password: "Student123!" }
+  { name: "Class - MCA CA – A", email: "student.mcaa@college.edu", password: "Student123!" },
+  { name: "Class - MCA CA – B", email: "student.mcab@college.edu", password: "Student123!" },
+  { name: "Class - MCA CA – C", email: "student.mcac@college.edu", password: "Student123!" },
+  { name: "Class - MCA CA – D", email: "student.mcad@college.edu", password: "Student123!" },
+  { name: "Class - MCA CA – E", email: "student.mcae@college.edu", password: "Student123!" },
+  { name: "Class - MCA GenAI – A", email: "student.mcagenaia@college.edu", password: "Student123!" },
+  { name: "Class - MCA GenAI – B", email: "student.mcagenaib@college.edu", password: "Student123!" },
+  { name: "Class - MCA GenAI – C", email: "student.mcagenaic@college.edu", password: "Student123!" },
+  { name: "Class - M.Sc CS – A", email: "student.m.sc.a@college.edu", password: "Student123!" },
+  { name: "Class - M.Sc CS – B", email: "student.m.sc.b@college.edu", password: "Student123!" },
+  { name: "Class - BCA CA – A", email: "student.bcaa@college.edu", password: "Student123!" },
+  { name: "Class - BCA CA – B", email: "student.bcab@college.edu", password: "Student123!" },
+  { name: "Class - BCA CA – C", email: "student.bcac@college.edu", password: "Student123!" },
+  { name: "Class - BCA GenAI – A", email: "student.bcagenaia@college.edu", password: "Student123!" },
+  { name: "Class - BCA GenAI – B", email: "student.bcagenaib@college.edu", password: "Student123!" },
+  { name: "Class - BCA GenAI – C", email: "student.bcagenaic@college.edu", password: "Student123!" },
+  { name: "Class - MCA CA – F", email: "student.mcacaf@college.edu", password: "Student123!" },
+  { name: "Class - MCA CA – G", email: "student.mcacag@college.edu", password: "Student123!" },
+  { name: "Class - M.Sc CS – C", email: "student.msccsc@college.edu", password: "Student123!" },
+  { name: "Class - M.Sc AIDS – A", email: "student.mscaidsa@college.edu", password: "Student123!" },
+  { name: "Class - M.Sc AIDS – B", email: "student.mscaidsb@college.edu", password: "Student123!" },
+  { name: "Class - M.Sc AIDS – C", email: "student.mscaidsc@college.edu", password: "Student123!" },
 ];
 
 const staffTimetables = [
@@ -140,21 +149,18 @@ const adminTimetables = [
   { name: "Admin Portal", email: "admin@college.edu", password: "Admin123!" }
 ];
 
-const generateCaptcha = () => {
-  const n1 = Math.floor(Math.random() * 10);
-  const n2 = Math.floor(Math.random() * 10);
-  const n3 = Math.floor(Math.random() * 10);
-  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const c4 = letters[Math.floor(Math.random() * letters.length)];
-  const n5 = Math.floor(Math.random() * 10);
-  return `${n1}${n2}${n3}${c4}${n5}`;
-};
-
 const parseHash = () => {
   const raw = window.location.hash.replace(/^#\/?/, '').trim();
   if (!raw) return { mainTab: 'dashboard', subTab: null };
   const parts = raw.split('/');
-  return { mainTab: parts[0] || 'dashboard', subTab: parts[1] || null };
+  const main = parts[0] || 'dashboard';
+  if (main === 'attendance' || main === 'examinations') {
+    if (typeof window !== 'undefined') {
+      window.location.hash = '#/dashboard';
+    }
+    return { mainTab: 'dashboard', subTab: null };
+  }
+  return { mainTab: main, subTab: parts[1] || null };
 };
 
 const AppContent = () => {
@@ -167,8 +173,13 @@ const AppContent = () => {
   const navigateToTab = (tabPath, replace = false) => {
     if (!tabPath) return;
     const parts = tabPath.replace(/^#\/?/, '').split('/');
-    const mainTab = parts[0] || 'dashboard';
-    const subTab = parts[1] || null;
+    let mainTab = parts[0] || 'dashboard';
+    let subTab = parts[1] || null;
+
+    if (mainTab === 'attendance' || mainTab === 'examinations') {
+      mainTab = 'dashboard';
+      subTab = null;
+    }
 
     setActiveTabState(mainTab);
     setActiveSubTab(subTab);
@@ -219,11 +230,6 @@ const AppContent = () => {
       setShowWelcome(true);
       setShowLogoutMessage(false);
       setLogoutDetails(null);
-      // Play audio message ONLY once per session, strictly after confirmed Admin login
-      if (user.role === 'Admin' && !welcomeAudioPlayedRef.current) {
-        welcomeAudioPlayedRef.current = true;
-        playAdminWelcomeAudio();
-      }
     }
     if (!user && prevUser) {
       welcomeAudioPlayedRef.current = false;
@@ -269,12 +275,6 @@ const AppContent = () => {
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
   const [faceScanModalOpen, setFaceScanModalOpen] = useState(false);
 
-  // Enterprise Server-backed Captcha State
-  const [captchaId, setCaptchaId] = useState('');
-  const [captchaVal, setCaptchaVal] = useState('');
-  const [captchaInput, setCaptchaInput] = useState('');
-  const [captchaTimer, setCaptchaTimer] = useState(60);
-
   // MFA & Password Reset States
   const [mfaToken, setMfaToken] = useState('');
   const [mfaCode, setMfaCode] = useState('');
@@ -284,40 +284,6 @@ const AppContent = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [forgotStep, setForgotStep] = useState('request'); // 'request' | 'reset'
   const [resetSuccessMsg, setResetSuccessMsg] = useState('');
-
-  const fetchServerCaptcha = React.useCallback(async () => {
-    try {
-      const res = await authApi.getCaptcha();
-      setCaptchaId(res.captcha_id);
-      setCaptchaVal(res.captcha_text);
-      setCaptchaInput('');
-      setCaptchaTimer(res.expires_in || 60);
-    } catch (err) {
-      console.warn("Failed to fetch server captcha, fallback to local challenge:", err);
-      const fallback = generateCaptcha();
-      setCaptchaId('fallback_' + Date.now());
-      setCaptchaVal(fallback);
-      setCaptchaInput('');
-      setCaptchaTimer(60);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    fetchServerCaptcha();
-  }, [fetchServerCaptcha]);
-
-  React.useEffect(() => {
-    const interval = setInterval(() => {
-      setCaptchaTimer((prev) => {
-        if (prev <= 1) {
-          fetchServerCaptcha();
-          return 60;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [fetchServerCaptcha]);
 
   React.useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -335,18 +301,45 @@ const AppContent = () => {
     setStaffSearchQuery('');
   };
 
-  const handleSelectTimetable = (emailVal, passwordVal) => {
-    setEmail(emailVal);
-    setPassword(passwordVal);
-    setCaptchaInput('');
+  const handleSelectTimetable = async (emailVal, passwordVal) => {
+    setEmail(emailVal || '');
+    setPassword(passwordVal || '');
     setLoginError('');
     setShowLogoutMessage(false);
     setLoginView('login');
-    setIsExpanded(true);
     setActiveDropdownState(null);
     setMobileMenuOpen(false);
     setClassSearchQuery('');
     setStaffSearchQuery('');
+
+    if (emailVal && passwordVal) {
+      setIsSubmitting(true);
+      try {
+        const data = await login({
+          email: emailVal.trim(),
+          password: passwordVal
+        });
+
+        if (data?.mfa_required) {
+          setMfaToken(data.mfa_token);
+          setLoginView('mfa');
+          setIsExpanded(true);
+        } else {
+          setIsExpanded(false);
+          if (data?.user?.role === 'Admin') {
+            playAdminWelcomeAudio();
+          }
+        }
+      } catch (err) {
+        console.error("Auto-login error:", err);
+        setIsExpanded(true);
+        setLoginError(err.response?.data?.detail || 'Auto-login failed. Please verify credentials.');
+      } finally {
+        setIsSubmitting(false);
+      }
+    } else {
+      setIsExpanded(true);
+    }
   };
 
   React.useEffect(() => {
@@ -419,18 +412,11 @@ const AppContent = () => {
       return;
     }
 
-    if (captchaVal && !captchaInput.trim()) {
-      setLoginError('Please complete the security verification.');
-      return;
-    }
-
     setIsSubmitting(true);
     try {
       const data = await login({
         email: email.trim(),
-        password,
-        captcha_id: captchaId,
-        captcha_code: captchaInput.trim().toUpperCase()
+        password
       });
 
       if (data?.mfa_required) {
@@ -444,6 +430,9 @@ const AppContent = () => {
       // Success - reset UI cleanly
       setLoginError('');
       setIsExpanded(false);
+      if (data?.user?.role === 'Admin') {
+        playAdminWelcomeAudio();
+      }
     } catch (err) {
       const status = err.response?.status;
       const detail = err.response?.data?.detail;
@@ -452,15 +441,10 @@ const AppContent = () => {
         setLoginError('Authentication service temporarily unavailable. Please verify your connection.');
       } else if (status === 429) {
         setLoginError(detail || 'Too many attempts. Account temporarily throttled for security.');
-      } else if (status === 400 && typeof detail === 'string' && detail.toLowerCase().includes('captcha')) {
-        setLoginError('Invalid or expired security verification code. Please try again.');
       } else {
         // Generic failure message to prevent email enumeration
         setLoginError('Invalid email or password. Please try again.');
       }
-
-      // Refresh CAPTCHA on failure to prevent replay
-      fetchServerCaptcha();
     } finally {
       setIsSubmitting(false);
     }
@@ -764,7 +748,7 @@ const AppContent = () => {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleSelectTimetable('', '');
+                  handleSelectTimetable('admin@college.edu', 'Admin123!');
                 }}
                 className="flex items-center gap-2 px-4 py-2 text-xs font-black tracking-widest uppercase text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-all duration-200 cursor-pointer"
               >
@@ -925,7 +909,7 @@ const AppContent = () => {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleSelectTimetable('', '');
+                      handleSelectTimetable('admin@college.edu', 'Admin123!');
                       setMobileMenuOpen(false);
                     }}
                     className="flex items-center justify-between w-full py-2.5 text-sm font-black tracking-widest text-white uppercase hover:text-brand-300 transition-colors cursor-pointer"
@@ -1104,53 +1088,6 @@ const AppContent = () => {
                               )}
                             </button>
                           </div>
-
-                          {/* Security Verification Container - Server-backed Challenge */}
-                          {captchaVal && (
-                            <div className="space-y-2 animate-fade-in pt-1">
-                              <div className="flex items-center justify-between">
-                                <label className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-355 tracking-wider">
-                                  Security Verification
-                                </label>
-                                <span className="text-[10px] text-slate-400 dark:text-slate-450 font-medium">
-                                  Expires in {captchaTimer}s
-                                </span>
-                              </div>
-                              <div className="flex gap-3">
-                                {/* Captcha Display Card */}
-                                <div className="flex-1 bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-950/80 dark:to-slate-900/80 border border-slate-200 dark:border-slate-800/80 rounded-2xl flex items-center justify-center font-mono text-lg font-black tracking-widest text-brand-600 dark:text-brand-400 select-none shadow-sm relative overflow-hidden h-[46px]">
-                                  <span className="relative z-10 filter drop-shadow-md select-none">{captchaVal}</span>
-                                  <div className="absolute inset-0 bg-[radial-gradient(#8b5cf6_1px,transparent_1px)] [background-size:16px_16px] opacity-15" />
-                                  <div className="absolute w-full h-[1px] bg-red-500/20 top-1/2 left-0 transform -translate-y-1/2 rotate-6 scale-110" />
-                                  <div className="absolute w-full h-[1px] bg-blue-500/20 top-1/2 left-0 transform -translate-y-1/2 -rotate-3 scale-110" />
-                                </div>
-                                {/* Captcha Input */}
-                                <input
-                                  type="text"
-                                  required
-                                  autoComplete="off"
-                                  maxLength={6}
-                                  placeholder="Enter Captcha"
-                                  value={captchaInput}
-                                  onChange={(e) => {
-                                    setCaptchaInput(e.target.value.toUpperCase());
-                                    if (loginError) setLoginError('');
-                                  }}
-                                  className="w-[160px] bg-slate-50/50 dark:bg-slate-950/60 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 border border-slate-200 dark:border-slate-800/80 py-3.5 px-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-sm font-semibold tracking-widest text-center shadow-sm uppercase"
-                                />
-                              </div>
-                              <div className="text-[10px] text-slate-400 dark:text-slate-450 flex items-center justify-end px-1">
-                                <button
-                                  type="button"
-                                  onClick={() => fetchServerCaptcha()}
-                                  className="text-brand-500 dark:text-brand-400 hover:underline font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Refresh Code</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
                         </div>
 
                         {/* Login Submit Button */}
@@ -1464,9 +1401,12 @@ const AppContent = () => {
     if (activeTab === 'dashboard') {
       return <Dashboard setActiveTab={navigateToTab} />;
     }
+    if (activeTab === 'hierarchy') {
+      return <AcademicHierarchy onNavigateToTimetable={(secId) => navigateToTab('editor')} />;
+    }
 
-    // Admin routes
-    if (role === 'Admin') {
+    // Admin & HOD routes
+    if (['Admin', 'SuperAdmin', 'AcademicAdmin', 'HOD'].includes(role)) {
       if (activeTab === 'editor') return <TimetableEditor />;
       if (activeTab === 'crud') return (
         <AdminCrud
@@ -1476,6 +1416,11 @@ const AppContent = () => {
       );
       if (activeTab === 'reports') return <Reports />;
       if (activeTab === 'substitution') return <SubstitutionManager />;
+    }
+
+    // Exam Coordinator routes
+    if (role === 'ExamCoordinator') {
+      if (activeTab === 'editor') return <TimetableEditor />;
     }
 
     // Staff routes
@@ -1488,6 +1433,7 @@ const AppContent = () => {
           </div>
         );
       }
+      if (activeTab === 'substitution') return <SubstitutionManager />;
       if (activeTab === 'reports') return <Reports />;
     }
 
@@ -1632,13 +1578,16 @@ const AppContent = () => {
           </div>
         </div>
 
-        {/* Top-Right Theme Toggle on Mobile */}
-        <button
-          onClick={toggleTheme}
-          className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/50 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-yellow-400 border border-slate-200 dark:border-slate-800/40 transition-all"
-        >
-          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4 text-brand-500" />}
-        </button>
+        {/* Top-Right Tools on Mobile */}
+        <div className="flex items-center gap-2">
+          <NotificationCenter />
+          <button
+            onClick={toggleTheme}
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/50 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-yellow-400 border border-slate-200 dark:border-slate-800/40 transition-all"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4 text-brand-500" />}
+          </button>
+        </div>
       </header>
 
       {/* Navigation Sidebar */}
@@ -1650,7 +1599,12 @@ const AppContent = () => {
       />
 
       {/* Main content pane */}
-      <main className="flex-1 p-4 md:p-8 overflow-y-auto max-h-[calc(100vh-64px)] lg:max-h-screen">
+      <main className="flex-1 p-4 md:p-8 overflow-y-auto max-h-[calc(100vh-64px)] lg:max-h-screen relative">
+        {/* Desktop Top Utility Bar */}
+        <div className="hidden lg:flex items-center justify-end gap-3 mb-2 print:hidden">
+          <NotificationCenter />
+        </div>
+
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}

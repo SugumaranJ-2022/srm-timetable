@@ -1,23 +1,29 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
 from pydantic import BaseModel
 from sqlalchemy.future import select
 from sqlalchemy import text
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Any, Optional
+from typing import List, Any, Optional, Union
 import datetime
 
 from backend.app.core.database import get_db
-from backend.app.api.auth import get_current_user, get_current_admin, get_current_staff
+from backend.app.api.auth import get_current_user, get_current_admin, get_current_staff, get_current_hod, get_current_super_admin
 from backend.app.models.models import (
-    User, Timetable, TimetableDetail, Section, Subject, Staff, Classroom, TimeSlot, SectionSubject, Substitution, PreAllocatedSlot
+    User, Timetable, TimetableDetail, Section, Subject, Staff, Classroom, TimeSlot, SectionSubject, Substitution, PreAllocatedSlot,
+    TimetableVersion, TimetableChangeLog, Student
 )
 from backend.app.schemas.schemas import (
     TimetableOut, TimetableGenerateRequest, ValidateOverrideRequest, ValidateOverrideResponse, ConflictDetail,
     SubstitutionCreate, SubstitutionOut, LiveStatusResponse, ClassroomLiveStatus, FacultyLiveStatus, OngoingClassDetail,
-    PreAllocatedSlotCreate, PreAllocatedSlotOut, PublishToggleRequest, PublishStatusOut
+    PreAllocatedSlotCreate, PreAllocatedSlotOut, PublishToggleRequest, PublishStatusOut,
+    TimetableDiagnosticConflict, TimetableRepairRequest, TimetableRepairResponse, VersionCreateRequest, VersionApprovalRequest, TimetableVersionOut
 )
 from backend.app.core.solver import generate_timetable_csp
+from backend.app.services.scheduling_service import (
+    explain_timetable_conflicts, repair_timetable_schedule, create_version_snapshot,
+    compare_timetable_versions, rollback_timetable_version
+)
 
 router = APIRouter(prefix="/timetables", tags=["timetables"])
 
@@ -27,7 +33,15 @@ async def generate_timetable(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_admin)
 ):
-    result = await generate_timetable_csp(db, req.academic_year, req.semester)
+    result = await generate_timetable_csp(
+        db,
+        req.academic_year,
+        req.semester,
+        scope=req.scope or "ALL",
+        department_id=req.department_id,
+        program_id=req.program_id,
+        section_id=req.section_id
+    )
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["message"])
     return result
@@ -72,37 +86,66 @@ async def get_public_staff(db: AsyncSession = Depends(get_db)):
 @router.get("/public/sections")
 async def get_public_sections(db: AsyncSession = Depends(get_db)):
     from backend.app.core.security import get_password_hash
-    result = await db.execute(select(Section))
-    sections = result.scalars().all()
+    stmt = (
+        select(Section, Student, User)
+        .outerjoin(Student, Student.section_id == Section.id)
+        .outerjoin(User, Student.user_id == User.id)
+        .order_by(Section.id)
+    )
+    result = await db.execute(stmt)
+    rows = result.all()
     res = []
     need_commit = False
 
-    for sec in sections:
-        sec_clean = sec.name.lower().replace(' ', '').replace('-', '').replace('(', '').replace(')', '')
-        target_email = f"student.{sec_clean}@college.edu"
-        
-        u_res = await db.execute(select(User).where(User.email == target_email))
-        user = u_res.scalar_one_or_none()
-        if not user:
-            user = User(
-                email=target_email,
-                password_hash=get_password_hash("Student123!"),
-                role="Student"
+    for sec, student, user in rows:
+        if user and user.email:
+            email = user.email
+        else:
+            sec_clean = (
+                sec.name.lower()
+                .replace(' ', '')
+                .replace('-', '')
+                .replace('–', '')
+                .replace('(', '')
+                .replace(')', '')
             )
-            db.add(user)
+            email = f"student.{sec_clean}@college.edu"
+            u_res = await db.execute(select(User).where(User.email == email))
+            user = u_res.scalar_one_or_none()
+            if not user:
+                user = User(
+                    email=email,
+                    password_hash=get_password_hash("Student123!"),
+                    role="Student"
+                )
+                db.add(user)
+                await db.flush()
+            if not student:
+                student = Student(
+                    user_id=user.id,
+                    register_number=f"REG2026{sec.id:04d}",
+                    section_id=sec.id,
+                    semester=sec.semester or 1,
+                    academic_year="2026-2027"
+                )
+                db.add(student)
+            else:
+                student.user_id = user.id
             need_commit = True
 
         res.append({
             "id": sec.id,
             "name": f"Class - {sec.name}",
-            "email": target_email,
-            "password": "Student123!"
+            "email": email,
+            "password": "Student123!",
+            "program": sec.program,
+            "program_id": sec.program_id
         })
 
     if need_commit:
         await db.commit()
 
-    return sorted(res, key=lambda x: x["name"])
+    return res
 
 # Pre-Allocated Slots Endpoints
 @router.get("/pre-allocated-slots", response_model=List[PreAllocatedSlotOut])
@@ -881,12 +924,24 @@ async def get_staff_load_analytics(
     from sqlalchemy import func, select
 
     # Get all staff
-    staff_res = await db.execute(select(Staff.id, Staff.name).order_by(Staff.name))
-    all_staff = staff_res.all()
+    staff_res = await db.execute(select(Staff).order_by(Staff.name))
+    all_staff = staff_res.scalars().all()
 
     staff_map = {
-        sid: {"staff_id": sid, "staff_name": sname, "total_periods": 0, "daily": {}}
-        for sid, sname in all_staff
+        s.id: {
+            "staff_id": s.id,
+            "staff_name": s.name,
+            "designation": s.designation or "Assistant Professor",
+            "max_weekly_hours": s.max_weekly_hours or 20,
+            "seniority_tier": (
+                "Senior Professor" if (s.max_weekly_hours and s.max_weekly_hours <= 15 and "professor" in (s.designation or "").lower() and "assistant" not in (s.designation or "").lower() and "associate" not in (s.designation or "").lower())
+                else "Associate Professor" if (s.max_weekly_hours and s.max_weekly_hours <= 18 and "associate" in (s.designation or "").lower())
+                else "Assistant Professor"
+            ),
+            "total_periods": 0,
+            "daily": {}
+        }
+        for s in all_staff
     }
 
     subq = (
@@ -1786,7 +1841,7 @@ async def get_master_timetable_matrix(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_admin)
 ):
-    """Return consolidated master timetable matrix for all 16 sections."""
+    """Return consolidated master timetable matrix for all sections."""
     from backend.app.models.models import Timetable, TimetableDetail, TimeSlot, Section, Subject, Staff, Classroom
     from sqlalchemy import select, func
 
@@ -2423,8 +2478,8 @@ async def get_live_campus_occupancy(
     do_info = get_day_order_info(today_str, db_holidays)
     target_day = do_info["timetable_day"] or do_info["day_of_week_name"]
 
-    # Fetch all classrooms
-    rooms_res = await db.execute(select(Classroom).order_by(Classroom.room_number))
+    # Fetch all classrooms ordered by building, floor desc, and room_number
+    rooms_res = await db.execute(select(Classroom).order_by(Classroom.building, Classroom.floor.desc(), Classroom.room_number))
     classrooms = rooms_res.scalars().all()
 
     # Timeslots for today
@@ -2478,18 +2533,42 @@ async def get_live_campus_occupancy(
         for s in sub_res.scalars().all():
             sub_map[s.timetable_detail_id] = s
 
-    # Floor classifier helper
-    def classify_floor(room: Classroom) -> str:
-        r = (room.room_number or "").upper()
-        b = (room.building or "").upper()
-        if "LAB" in r or "TP" in r or "TECH" in r or "TP" in b or "LAB" in b:
-            return "Computer Lab Complex (Tech Park)"
-        elif room.floor == 2 or any(c in r for c in ["201", "202", "203", "204", "205", "206", "207", "208", "209", "F2", "2ND"]):
-            return "2nd Floor (Computing Hub)"
-        elif room.floor == 1 or any(c in r for c in ["101", "102", "103", "104", "105", "106", "107", "108", "109", "F1", "1ST"]):
-            return "1st Floor (Science Wing)"
+    # Accurate Floor and Building resolution helpers
+    import re
+
+    def get_room_floor_num(room: Classroom) -> int:
+        if room.floor is not None and room.floor > 0:
+            return room.floor
+        # Heuristic from room number if floor is 0 or None (e.g. 904 -> 9, 808 Lab -> 8)
+        r = (room.room_number or "").strip()
+        m = re.search(r'\b([1-9])\d{2}\b', r)
+        if m:
+            return int(m.group(1))
+        return room.floor or 0
+
+    def get_floor_display_label(floor_num: int) -> str:
+        if floor_num == 0:
+            return "Ground Floor"
+        elif floor_num == 1:
+            return "1st Floor"
+        elif floor_num == 2:
+            return "2nd Floor"
+        elif floor_num == 3:
+            return "3rd Floor"
         else:
-            return "Ground Floor (Main Academic Block)"
+            return f"{floor_num}th Floor"
+
+    def get_building_display_label(building: str | None) -> str:
+        if not building:
+            return "FSH Block 1"
+        b = building.strip()
+        return re.sub(r'(?i)\bblock\b', 'Block', b)
+
+    def classify_floor(room: Classroom) -> str:
+        b_label = get_building_display_label(room.building)
+        fl_num = get_room_floor_num(room)
+        fl_label = get_floor_display_label(fl_num)
+        return f"{b_label} - {fl_label}"
 
     grouped_floors: dict = {}
     total_rooms = len(classrooms)
@@ -2500,9 +2579,12 @@ async def get_live_campus_occupancy(
         if floor_name not in grouped_floors:
             grouped_floors[floor_name] = []
 
-        is_lab = "LAB" in (room.room_number or "").upper() or "LAB" in (room.building or "").upper()
-        room_type = "Lab" if is_lab else "Lecture Hall"
+        is_lab = "LAB" in (room.room_number or "").upper()
+        room_type = "Computer Lab" if is_lab else "Lecture Hall"
         occupant_detail = occupied_rooms.get(room.id)
+        fl_num = get_room_floor_num(room)
+        fl_label = get_floor_display_label(fl_num)
+        b_label = get_building_display_label(room.building)
 
         if occupant_detail:
             occupied_count += 1
@@ -2515,8 +2597,10 @@ async def get_live_campus_occupancy(
                 "id": room.id,
                 "name": room.room_number,
                 "capacity": room.capacity,
-                "building": room.building,
-                "floor": room.floor,
+                "building": b_label,
+                "block_name": b_label,
+                "floor": fl_num,
+                "floor_label": fl_label,
                 "room_type": room_type,
                 "status": "LAB_SESSION" if is_lab else "OCCUPIED",
                 "is_occupied": True,
@@ -2534,8 +2618,10 @@ async def get_live_campus_occupancy(
                 "id": room.id,
                 "name": room.room_number,
                 "capacity": room.capacity,
-                "building": room.building,
-                "floor": room.floor,
+                "building": b_label,
+                "block_name": b_label,
+                "floor": fl_num,
+                "floor_label": fl_label,
                 "room_type": room_type,
                 "status": "VACANT",
                 "is_occupied": False,
@@ -2549,7 +2635,15 @@ async def get_live_campus_occupancy(
 
         grouped_floors[floor_name].append(room_data)
 
-    floors_list = [{"floor_name": f_name, "rooms": rooms} for f_name, rooms in grouped_floors.items()]
+    floors_list = [
+        {
+            "floor_name": f_name,
+            "building": rooms[0]["building"] if rooms else "",
+            "floor_label": rooms[0]["floor_label"] if rooms else "",
+            "rooms": rooms
+        }
+        for f_name, rooms in grouped_floors.items()
+    ]
 
     return {
         "date": today_str,
@@ -2564,6 +2658,207 @@ async def get_live_campus_occupancy(
         "occupancy_rate": round((occupied_count / max(1, total_rooms)) * 100, 1),
         "floors": floors_list
     }
+
+
+# ==============================================================================
+# PHASE 2: EXPLAINABLE DIAGNOSTICS, REPAIR & VERSION CONTROL ENDPOINTS
+# ==============================================================================
+
+@router.get("/diagnostics/explain", response_model=List[TimetableDiagnosticConflict])
+async def get_timetable_conflict_explanation(
+    academic_year: str = "2026-27",
+    semester: int = 1,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_staff)
+):
+    """
+    Explainable Scheduling Diagnostics:
+    Analyzes model feasibility, detects locked-slot conflicts, room shortages,
+    faculty double-booking, and period quotas, with actionable suggestions.
+    """
+    return await explain_timetable_conflicts(db, academic_year=academic_year, semester=semester)
+
+
+@router.post("/repair", response_model=TimetableRepairResponse)
+async def repair_timetable(
+    req: TimetableRepairRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Intelligent Timetable Repair:
+    Preserves unaffected timetable entries and repairs affected periods caused by
+    faculty leave or room maintenance with minimal schedule disruption.
+    """
+    try:
+        result = await repair_timetable_schedule(
+            db=db,
+            timetable_id=req.timetable_id,
+            unavailable_staff_ids=req.unavailable_staff_ids,
+            unavailable_room_ids=req.unavailable_room_ids,
+            reason=req.reason,
+            user_id=current_user.id
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/versions/create", response_model=TimetableVersionOut)
+async def create_version(
+    req: VersionCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """Creates a new immutable historical version snapshot of the given timetable."""
+    try:
+        notes = req.approval_notes or req.change_notes
+        return await create_version_snapshot(
+            db,
+            timetable_id=req.timetable_id,
+            user_id=current_user.id,
+            status=req.status,
+            approval_notes=notes
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/versions", response_model=List[TimetableVersionOut])
+async def list_versions(
+    timetable_id: Optional[int] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Lists all version snapshots for a given timetable (or all timetables if omitted)."""
+    stmt = select(TimetableVersion)
+    if timetable_id is not None:
+        stmt = stmt.where(TimetableVersion.timetable_id == timetable_id)
+    stmt = stmt.order_by(TimetableVersion.version_number.desc())
+    res = await db.execute(stmt)
+    return res.scalars().all()
+
+
+@router.get("/versions/timetable/{timetable_id}", response_model=List[TimetableVersionOut])
+async def list_versions_by_timetable(
+    timetable_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Lists all version snapshots for a given timetable ID."""
+    stmt = (
+        select(TimetableVersion)
+        .where(TimetableVersion.timetable_id == timetable_id)
+        .order_by(TimetableVersion.version_number.desc())
+    )
+    res = await db.execute(stmt)
+    return res.scalars().all()
+
+
+@router.get("/versions/{version_id}", response_model=Union[TimetableVersionOut, List[TimetableVersionOut]])
+async def get_version_by_id(
+    version_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Retrieves a single version snapshot by ID, or all versions for timetable_id if matched."""
+    stmt = select(TimetableVersion).where(TimetableVersion.id == version_id)
+    res = await db.execute(stmt)
+    version = res.scalar_one_or_none()
+    if version:
+        return version
+
+    # Fallback if version_id is passed as timetable_id
+    t_stmt = (
+        select(TimetableVersion)
+        .where(TimetableVersion.timetable_id == version_id)
+        .order_by(TimetableVersion.version_number.desc())
+    )
+    t_res = await db.execute(t_stmt)
+    versions = t_res.scalars().all()
+    if versions:
+        return versions
+
+    raise HTTPException(status_code=404, detail="Version not found")
+
+
+@router.post("/versions/{version_id}/approve", response_model=TimetableVersionOut)
+async def approve_version(
+    version_id: int,
+    req: VersionApprovalRequest = None,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_hod)
+):
+    """Approves a timetable version snapshot (HOD / Admin authority)."""
+    stmt = select(TimetableVersion).where(TimetableVersion.id == version_id)
+    res = await db.execute(stmt)
+    version = res.scalar_one_or_none()
+    if not version:
+        raise HTTPException(status_code=404, detail="Version not found")
+
+    version.status = "Approved"
+    version.approved_by_user_id = current_user.id
+    notes = (req.approval_notes or req.notes) if req else None
+    if notes:
+        version.approval_notes = notes
+
+    await db.commit()
+    await db.refresh(version)
+    return version
+
+
+@router.post("/versions/{version_id}/publish")
+async def publish_version(
+    version_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """Publishes an approved timetable version to the university portal."""
+    stmt = select(TimetableVersion).where(TimetableVersion.id == version_id)
+    res = await db.execute(stmt)
+    version = res.scalar_one_or_none()
+    if not version:
+        raise HTTPException(status_code=404, detail="Version not found")
+
+    t_stmt = select(Timetable).where(Timetable.id == version.timetable_id)
+    t_res = await db.execute(t_stmt)
+    timetable = t_res.scalar_one_or_none()
+    if timetable:
+        timetable.version = version.version_number
+        timetable.is_published = True
+
+    version.status = "Published"
+    version.published_at = datetime.datetime.utcnow()
+    await db.commit()
+    return {"message": f"Timetable version #{version.version_number} published successfully."}
+
+
+@router.post("/versions/{version_id}/rollback")
+async def rollback_version(
+    version_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """Restores the timetable to match a historical snapshot version."""
+    try:
+        return await rollback_timetable_version(db, version_id=version_id, user_id=current_user.id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/versions/compare/{version_a_id}/{version_b_id}")
+async def compare_versions(
+    version_a_id: int,
+    version_b_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Compares two historical versions and returns visual change diffs."""
+    try:
+        return await compare_timetable_versions(db, version_a_id=version_a_id, version_b_id=version_b_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 
 
 

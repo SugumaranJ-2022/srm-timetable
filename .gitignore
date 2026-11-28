@@ -156,6 +156,9 @@ frontend/node_modules/
 *.db-journal
 *.sqlite
 *.sqlite3
+*.bak
+*.bak_*
+*.bak*
 
 # OS files
 .DS_Store

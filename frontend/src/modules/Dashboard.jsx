@@ -28,7 +28,8 @@ import {
   X,
   BarChart3,
   ArrowRight,
-  Lock
+  Lock,
+  Layers
 } from 'lucide-react';
 
 // ================= Helpers =================
@@ -83,11 +84,12 @@ const PERIOD_RANGES = {
 };
 
 const PROGRAMS = [
-  { key: 'MCA', label: 'MCA', color: 'from-blue-500 to-blue-600', text: 'text-blue-600 dark:text-blue-400', sections: ['MCA A', 'MCA B', 'MCA C', 'MCA D', 'MCA E'] },
-  { key: 'MCA_GENAI', label: 'MCA (Gen AI)', color: 'from-indigo-500 to-purple-600', text: 'text-indigo-600 dark:text-indigo-400', sections: ['MCA (Gen AI) A', 'MCA (Gen AI) B', 'MCA (Gen AI) C'] },
-  { key: 'MSC', label: 'M.Sc.', color: 'from-cyan-500 to-teal-500', text: 'text-cyan-600 dark:text-cyan-400', sections: ['M.Sc. A', 'M.Sc. B'] },
-  { key: 'BCA', label: 'BCA', color: 'from-green-500 to-emerald-600', text: 'text-green-600 dark:text-green-400', sections: ['BCA A', 'BCA B', 'BCA C'] },
-  { key: 'BCA_GENAI', label: 'BCA (Gen AI)', color: 'from-orange-500 to-amber-500', text: 'text-orange-600 dark:text-orange-400', sections: ['BCA (Gen AI) A', 'BCA (Gen AI) B', 'BCA (Gen AI) C'] },
+  { key: 'MCA', label: 'MCA – Computer Application', color: 'from-blue-500 to-blue-600', text: 'text-blue-600 dark:text-blue-400', dept: 'Department of Computer Applications', sections: ['MCA CA – A', 'MCA CA – B', 'MCA CA – C', 'MCA CA – D', 'MCA CA – E', 'MCA CA – F', 'MCA CA – G'] },
+  { key: 'MCA_GENAI', label: 'MCA – Gen AI', color: 'from-indigo-500 to-purple-600', text: 'text-indigo-600 dark:text-indigo-400', dept: 'Department of Computer Applications', sections: ['MCA GenAI – A', 'MCA GenAI – B', 'MCA GenAI – C'] },
+  { key: 'BCA', label: 'BCA – Computer Application', color: 'from-green-500 to-emerald-600', text: 'text-green-600 dark:text-green-400', dept: 'Department of Computer Applications', sections: ['BCA CA – A', 'BCA CA – B', 'BCA CA – C'] },
+  { key: 'BCA_GENAI', label: 'BCA – Gen AI', color: 'from-orange-500 to-amber-500', text: 'text-orange-600 dark:text-orange-400', dept: 'Department of Computer Applications', sections: ['BCA GenAI – A', 'BCA GenAI – B', 'BCA GenAI – C'] },
+  { key: 'MSC_CS', label: 'M.Sc – Computer Science', color: 'from-cyan-500 to-teal-500', text: 'text-cyan-600 dark:text-cyan-400', dept: 'Department of Computer Science', sections: ['M.Sc CS – A', 'M.Sc CS – B', 'M.Sc CS – C'] },
+  { key: 'MSC_AIDS', label: 'M.Sc – AIDS', color: 'from-fuchsia-500 to-pink-500', text: 'text-fuchsia-600 dark:text-fuchsia-400', dept: 'Department of Computer Science', sections: ['M.Sc AIDS – A', 'M.Sc AIDS – B', 'M.Sc AIDS – C'] },
 ];
 
 // ================= Stat Card Component =================
@@ -270,9 +272,17 @@ const Dashboard = ({ setActiveTab }) => {
       .filter(s => {
         const matchSearch = (s.staff_name || '').toLowerCase().includes(loadSearch.toLowerCase());
         if (!matchSearch) return false;
-        if (loadFilter === 'heavy') return s.total_periods >= 20;
-        if (loadFilter === 'light') return s.total_periods <= 10;
-        if (loadFilter === 'optimal') return s.total_periods > 10 && s.total_periods < 20;
+        const maxCap = s.max_weekly_hours || 24;
+        const isSenior = (s.designation && (s.designation.includes('HOD') || (s.designation.includes('Professor') && !s.designation.includes('Assistant') && !s.designation.includes('Associate')))) || s.seniority_tier === 'Senior Professor';
+        const isAssociate = s.designation && s.designation.includes('Associate');
+        const minTarget = isSenior ? 10 : isAssociate ? 14 : 18;
+        const isOverloaded = s.total_periods > maxCap;
+        const isLight = s.total_periods < minTarget;
+        const isOptimal = !isOverloaded && !isLight;
+
+        if (loadFilter === 'heavy') return isOverloaded;
+        if (loadFilter === 'light') return isLight;
+        if (loadFilter === 'optimal') return isOptimal;
         return true;
       })
       .sort((a, b) => {
@@ -395,10 +405,43 @@ const Dashboard = ({ setActiveTab }) => {
           {/* ================= Stat Cards ================= */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <StatCard icon={Users} label="Faculty" value={stats.staffCount} sub="Active and tracked" iconBg="bg-indigo-500" accentRgb="99,102,241" onClick={() => { setActiveModal('faculty'); setModalSearch(''); }} />
-            <StatCard icon={GraduationCap} label="Students" value={stats.studentCount} sub={`In ${stats.sectionsCount} sections`} iconBg="bg-emerald-500" accentRgb="16,185,129" onClick={() => { setActiveModal('students'); setModalSearch(''); }} />
-            <StatCard icon={BookMarked} label="Sections" value={stats.sectionsCount} sub="5 programs" iconBg="bg-amber-500" accentRgb="245,158,11" onClick={() => { setActiveModal('sections'); setModalSearch(''); }} />
-            <StatCard icon={Building2} label="Classrooms" value={stats.classroomCount} sub="Theory + Lab rooms" iconBg="bg-red-500" accentRgb="239,68,68" onClick={() => { setActiveModal('classrooms'); setModalSearch(''); }} />
+            <StatCard icon={GraduationCap} label="Students" value={stats.studentCount} sub={`In ${stats.sectionsCount || 22} sections`} iconBg="bg-emerald-500" accentRgb="16,185,129" onClick={() => { setActiveModal('students'); setModalSearch(''); }} />
+            <StatCard icon={BookMarked} label="Sections" value={stats.sectionsCount || 22} sub="6 programs • 2 depts" iconBg="bg-amber-500" accentRgb="245,158,11" onClick={() => { setActiveModal('sections'); setModalSearch(''); }} />
+            <StatCard icon={Building2} label="Classrooms" value={stats.classroomCount} sub="22 Lecture + 10 Labs" iconBg="bg-red-500" accentRgb="239,68,68" onClick={() => { setActiveModal('classrooms'); setModalSearch(''); }} />
             <StatCard icon={BookOpen} label="Subjects" value={stats.subjectCount} sub="Credit-mapped syllabus" iconBg="bg-violet-500" accentRgb="139,92,246" onClick={() => { setActiveModal('subjects'); setModalSearch(''); }} />
+          </div>
+
+          {/* Department Breakdown Quick Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-xl">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800 dark:text-white">Dept. of Computer Applications (CA)</h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">4 Programs (MCA, MCA Gen AI, BCA, BCA Gen AI)</p>
+                </div>
+              </div>
+              <span className="text-xs font-bold text-emerald-400 px-2.5 py-1 bg-emerald-500/20 rounded-lg">
+                16 Sections
+              </span>
+            </div>
+
+            <div className="p-4 bg-cyan-500/10 border border-cyan-500/20 rounded-2xl flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-cyan-500/20 text-cyan-400 rounded-xl">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800 dark:text-white">Dept. of Computer Science (CS)</h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">2 Programs (M.Sc CS, M.Sc AIDS)</p>
+                </div>
+              </div>
+              <span className="text-xs font-bold text-cyan-400 px-2.5 py-1 bg-cyan-500/20 rounded-lg">
+                6 Sections
+              </span>
+            </div>
           </div>
 
           {/* ================= Program Distribution + Today Timeline ================= */}
@@ -409,7 +452,7 @@ const Dashboard = ({ setActiveTab }) => {
               <div className="flex items-center gap-2 mb-5">
                 <Activity className="w-4 h-4 text-brand-500" />
                 <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Program Distribution</h3>
-                <span className="ml-auto text-[10px] text-slate-400">16 sections total</span>
+                <span className="ml-auto text-[10px] text-slate-400">{stats.sectionsCount || 22} sections total</span>
               </div>
               <div className="space-y-4">
                 {PROGRAMS.map(prog => {
@@ -418,7 +461,7 @@ const Dashboard = ({ setActiveTab }) => {
                     s.program === prog.label ||
                     (s.name && s.name.startsWith(prog.label))
                   ).length || prog.sections.length;
-                  const totalSecs = sections.length || 16;
+                  const totalSecs = sections.length || stats.sectionsCount || 22;
                   const pct = Math.round((count / totalSecs) * 100);
                   return (
                     <div key={prog.key}>
@@ -578,10 +621,13 @@ const Dashboard = ({ setActiveTab }) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {displayedStaffLoad.length > 0 ? (
                   displayedStaffLoad.map(s => {
-                    const maxLoad = 25;
+                    const maxLoad = s.max_weekly_hours || 24;
                     const pct = Math.round((s.total_periods / maxLoad) * 100);
-                    const isOverloaded = s.total_periods >= 20;
-                    const isLight = s.total_periods <= 10;
+                    const isSenior = (s.designation && (s.designation.includes('HOD') || (s.designation.includes('Professor') && !s.designation.includes('Assistant') && !s.designation.includes('Associate')))) || s.seniority_tier === 'Senior Professor';
+                    const isAssociate = s.designation && s.designation.includes('Associate');
+                    const minTarget = isSenior ? 10 : isAssociate ? 14 : 18;
+                    const isOverloaded = s.total_periods > maxLoad;
+                    const isLight = s.total_periods < minTarget;
                     const isOptimal = !isOverloaded && !isLight;
 
                     const days = [
@@ -622,11 +668,24 @@ const Dashboard = ({ setActiveTab }) => {
                               {initials}
                             </div>
                             <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate group-hover:text-brand-500 transition-colors">
-                                {s.staff_name}
-                              </h4>
-                              <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                                Faculty ID #{s.staff_id}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate group-hover:text-brand-500 transition-colors">
+                                  {s.staff_name}
+                                </h4>
+                                {s.designation && (
+                                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                    isSenior
+                                      ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200/60 dark:border-purple-700/50'
+                                      : isAssociate
+                                      ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-700/50'
+                                      : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-700/50'
+                                  }`}>
+                                    {s.designation}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1 mt-0.5">
+                                Faculty #{s.staff_id} • Seniority Target: {minTarget}–{maxLoad} hrs/wk
                               </span>
                             </div>
                           </div>
@@ -657,7 +716,7 @@ const Dashboard = ({ setActiveTab }) => {
                         {/* Progress Bar & Percentage */}
                         <div className="space-y-1.5 mb-3">
                           <div className="flex justify-between items-center text-[10px]">
-                            <span className="text-slate-400 font-medium">Workload Cap</span>
+                            <span className="text-slate-400 font-medium">Seniority Workload Cap</span>
                             <span className="font-extrabold text-slate-700 dark:text-slate-300 tabular-nums">
                               {s.total_periods} <span className="text-slate-400 font-normal">/ {maxLoad} periods ({pct}%)</span>
                             </span>

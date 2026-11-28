@@ -88,18 +88,47 @@ The **SRM Smart Timetable Management System** is a full-stack, production-grade 
 
 ## 🌟 Key Features
 
-### 🤖 AI-Powered Timetable Generation
+### 🤖 AI-Powered Timetable Generation & Diagnostics
 - One-click generation of conflict-free schedules for **all 16 sections simultaneously**
 - Powered by **Google OR-Tools CP-SAT** Constraint Programming Solver
-- Enforces hard constraints (no clashes) and optimizes soft constraints (balanced workload)
+- Enforces 20 hard constraints (zero clashes) and optimizes soft constraints (balanced faculty workload, minimal gaps)
+- **Explainable Conflict Diagnostics**: Categorized root-cause analysis (Room Shortages, Faculty Double-Booking, Excessive Workload) with actionable suggestions
+- **Intelligent Timetable Repair**: Replaces affected classes during faculty absence or room maintenance while preserving 100% of unaffected slots
+- **Timetable Version Control**: Version snapshots (Draft, Under Review, Approved, Published, Archived), visual comparison diffs, and instant rollback
 
-### 👤 Role-Based Access Control (RBAC)
+### 👤 Extended Role-Based Access Control (RBAC)
 
-| Role | What They Can Do |
-|------|-----------------|
-| **Admin** | Generate timetables, full CRUD on all entities, view all data |
-| **Staff** | View their own weekly schedule and assigned section timetables |
-| **Student** | View their own section's current timetable |
+| Role | Permissions & Capabilities |
+|------|---------------------------|
+| **Super Admin** | University configuration, audit review, security management, full academic control |
+| **Academic Admin** | Resource registry CRUD, timetable generation, overrides, version control, report exports |
+| **Head of Department (HOD)** | Department timetable review, attendance shortage oversight, faculty leave approvals |
+| **Staff / Faculty** | Personal schedule, section timetables, live lecture attendance marking, leave applications |
+| **Student** | Class timetable, subject-wise attendance tracking, shortage alerts (<75%), exam hall tickets |
+| **Exam Coordinator** | End-sem session scheduling, clash-free hall allocation, automated seating charts |
+
+### 📝 Student & Faculty Attendance Management
+- Session creation and bulk attendance marking (Present, Absent, Late/Excused)
+- Automated **examination eligibility shortage warnings** for attendance < 75%
+- Student correction request submission with reason/proof and HOD approval workflow
+
+### 🏛️ Examination & Seating Allocation Engine
+- End-semester session planner across academic periods excluding Sundays
+- Algorithmic hall capacity distribution and seating generation (`R{room}-S{seat}`)
+- Printable student **Hall Tickets** (`HT-{reg}-{code}`) with seated room numbers and schedules
+
+### 💬 SRM AI Academic Scheduling Assistant
+- Natural language query parser with authorized database tool calling
+- Real-time answers for Day Orders, timetable days, available classrooms, free faculty, workload, and attendance
+- Zero arbitrary SQL or code evaluation for enterprise safety
+
+### 📄 Official Document Exports (ReportLab & openpyxl)
+- High-fidelity **PDF timetables** generated on the backend using ReportLab for sections and faculty
+- Multi-sheet **Master University Timetable Excel Workbook** (`.xlsx`) via openpyxl covering all 16 sections
+
+### 🔔 Centralized Notification Center
+- In-app notification center with unread count badge, read receipts, and priority severity levels
+- University-wide or role-targeted broadcast announcements for Admins and HODs
 
 ### ✏️ Interactive Timetable Editor
 - Manually override any period slot via dropdown selection
@@ -427,7 +456,19 @@ npm run dev:backend    # FastAPI → http://localhost:8000
 npm run dev:frontend   # Vite   → http://localhost:5173
 ```
 
-### Step 7 — Open in Browser
+### Step 7 — Run the Automated Test Suite
+
+```bash
+# Run complete enterprise test suite (62 tests across all phases)
+.\venv\Scripts\python.exe -m pytest tests/ -v
+```
+
+Expected output:
+```
+============================= 62 passed in 24.14s =============================
+```
+
+### Step 8 — Open in Browser
 
 | URL | Purpose |
 |-----|---------|

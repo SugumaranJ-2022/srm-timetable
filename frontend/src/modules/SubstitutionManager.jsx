@@ -12,7 +12,6 @@ import {
   Trash2,
   AlertCircle,
   Zap,
-  Sparkles,
   Cpu,
   Layers,
   Award,
@@ -327,7 +326,7 @@ const SubstitutionManager = () => {
                   disabled={aiLoading}
                   className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-purple-600 via-brand-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-[10px] font-black tracking-wide uppercase shadow-lg shadow-brand-500/25 cursor-pointer active:scale-95 transition-all"
                 >
-                  <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : 'animate-pulse text-amber-300'}`} />
+                  <Cpu className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : 'text-amber-300'}`} />
                   {aiLoading ? 'Optimizing AI Weights...' : 'AI Smart Auto-Match & Rebalance'}
                 </button>
 
@@ -517,7 +516,7 @@ const SubstitutionManager = () => {
             {/* AI Optimization Criteria Banner */}
             <div className="p-3.5 rounded-2xl bg-gradient-to-r from-brand-500/10 via-purple-500/10 to-indigo-500/10 border border-brand-500/20 text-xs space-y-1.5">
               <div className="font-bold text-brand-600 dark:text-brand-300 flex items-center gap-1.5 text-xs">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
                 Algorithmic Objective Breakdown:
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px]">

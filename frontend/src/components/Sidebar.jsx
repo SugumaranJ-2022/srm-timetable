@@ -17,7 +17,9 @@ import {
   CalendarCheck,
   Activity,
   UserCheck,
-  Building2
+  Building2,
+  GraduationCap,
+  Layers
 } from 'lucide-react';
 
 const Sidebar = ({ activeTab, setActiveTab, isOpen, onClose }) => {
@@ -40,6 +42,7 @@ const Sidebar = ({ activeTab, setActiveTab, isOpen, onClose }) => {
 
   const adminMenu = [
     { id: 'dashboard',    label: 'Dashboard',          icon: LayoutDashboard },
+    { id: 'hierarchy',    label: 'Academic Hierarchy', icon: Layers },
     { id: 'editor',       label: 'Timetable Editor',    icon: CalendarRange },
     { id: 'crud',         label: 'Resource Registry',   icon: Users },
     { id: 'reports',      label: 'Reports & Export',    icon: FileText },
@@ -49,25 +52,47 @@ const Sidebar = ({ activeTab, setActiveTab, isOpen, onClose }) => {
     { id: 'calendar',     label: 'Academic Calendar',   icon: CalendarCheck },
   ];
 
+  const hodMenu = [
+    { id: 'dashboard',    label: 'Department Dashboard', icon: LayoutDashboard },
+    { id: 'hierarchy',    label: 'Academic Hierarchy', icon: Layers },
+    { id: 'editor',       label: 'Timetable Review',    icon: CalendarRange },
+    { id: 'substitution', label: 'Absence & Leave Coverage', icon: UserCheck },
+    { id: 'reports',      label: 'Department Reports',  icon: FileText },
+    { id: 'floormap',     label: 'Campus Floor Map',    icon: Building2 },
+    { id: 'live',         label: 'Live Class Tracker',  icon: Activity },
+    { id: 'calendar',     label: 'Academic Calendar',   icon: CalendarCheck },
+  ];
+
+  const examCoordMenu = [
+    { id: 'dashboard',    label: 'Dashboard',           icon: LayoutDashboard },
+    { id: 'editor',       label: 'Master Schedule',     icon: CalendarRange },
+    { id: 'floormap',     label: 'Hall Locations',      icon: Building2 },
+    { id: 'calendar',     label: 'Academic Calendar',   icon: CalendarCheck },
+  ];
+
   const staffMenu = [
-    { id: 'dashboard',  label: 'Dashboard',          icon: LayoutDashboard },
-    { id: 'timetable',  label: 'My Schedule',         icon: CalendarRange },
-    { id: 'floormap',   label: 'Campus Floor Map',    icon: Building2 },
-    { id: 'live',       label: 'Live Class Tracker',  icon: Activity },
-    { id: 'calendar',   label: 'Academic Calendar',   icon: CalendarCheck },
+    { id: 'dashboard',    label: 'Dashboard',           icon: LayoutDashboard },
+    { id: 'timetable',    label: 'My Schedule',          icon: CalendarRange },
+    { id: 'substitution', label: 'Leave & Substitution', icon: UserCheck },
+    { id: 'floormap',     label: 'Campus Floor Map',     icon: Building2 },
+    { id: 'live',         label: 'Live Class Tracker',   icon: Activity },
+    { id: 'calendar',     label: 'Academic Calendar',    icon: CalendarCheck },
   ];
 
   const studentMenu = [
-    { id: 'dashboard',  label: 'Dashboard',          icon: LayoutDashboard },
-    { id: 'timetable',  label: 'Class Schedule',      icon: CalendarRange },
-    { id: 'floormap',   label: 'Campus Floor Map',    icon: Building2 },
-    { id: 'live',       label: 'Live Class Tracker',  icon: Activity },
-    { id: 'calendar',   label: 'Academic Calendar',   icon: CalendarCheck },
+    { id: 'dashboard',    label: 'Dashboard',           icon: LayoutDashboard },
+    { id: 'timetable',    label: 'Class Schedule',       icon: CalendarRange },
+    { id: 'floormap',     label: 'Campus Floor Map',     icon: Building2 },
+    { id: 'live',         label: 'Live Class Tracker',   icon: Activity },
+    { id: 'calendar',     label: 'Academic Calendar',    icon: CalendarCheck },
   ];
 
   const getMenu = () => {
-    if (user.role === 'Admin') return adminMenu;
-    if (user.role === 'Staff') return staffMenu;
+    const role = user.role;
+    if (['Admin', 'SuperAdmin', 'AcademicAdmin'].includes(role)) return adminMenu;
+    if (role === 'HOD') return hodMenu;
+    if (role === 'ExamCoordinator') return examCoordMenu;
+    if (role === 'Staff') return staffMenu;
     return studentMenu;
   };
 
@@ -196,7 +221,7 @@ const Sidebar = ({ activeTab, setActiveTab, isOpen, onClose }) => {
 
           <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-200/30 dark:bg-slate-900/30 border border-slate-200 dark:border-slate-800/40 transition-all hover:bg-slate-200/50 dark:hover:bg-slate-900/50">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-brand-500 flex items-center justify-center text-white font-extrabold text-xs shrink-0 shadow-md shadow-brand-500/10 uppercase">
-              {user.role === 'Student' ? 'ST' : user.role === 'Staff' ? 'SF' : 'AD'}
+              {user.role === 'Student' ? 'ST' : user.role === 'Staff' ? 'SF' : user.role === 'HOD' ? 'HD' : user.role === 'ExamCoordinator' ? 'EC' : 'AD'}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate pr-1">{getUserDisplayName(user, profile)}</p>

@@ -16,3 +16,4 @@ asyncpg>=0.28.0
 pyotp>=2.8.0
 Pillow>=10.0.0
 httpx>=0.24.0
+reportlab>=4.0.0

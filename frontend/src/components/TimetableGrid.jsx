@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import QRCode from 'qrcode';
-import { Monitor, MapPin, Coffee, AlertCircle, FlaskConical, Lock, Printer, QrCode, FileText, Sparkles, X, Check } from 'lucide-react';
+import { Monitor, MapPin, Coffee, AlertCircle, FlaskConical, Lock, Printer, QrCode, FileText, X, Check } from 'lucide-react';
 import { getDayOrderInfo, WEEKDAY_TO_DO_MAP, WEEKDAY_TO_DAY_ORDER_NAME } from '../utils/dayOrder';
 
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
@@ -273,6 +273,7 @@ const TimetableGrid = ({
                         onCellClick({ day, periodNum, timeslotId, detail, timeslotObj });
                       }
                     }}
+                    title={isEditable && slotType !== 'Break' ? `Click to manually edit ${day} Period ${periodNum}` : undefined}
                     className={`p-2 border-l border-slate-200 dark:border-slate-800/40 align-middle relative ${cellBg} ${
                       isEditable && slotType !== 'Break' ? 'cursor-pointer hover:bg-slate-200/50 dark:hover:bg-slate-800/20' : ''
                     } ${conflict ? 'ring-2 ring-red-500/80 ring-offset-2 ring-offset-slate-900 dark:ring-offset-slate-900 animate-shake' : ''}`}

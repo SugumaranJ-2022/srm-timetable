@@ -181,7 +181,7 @@ const LiveTracker = () => {
               {liveData?.ongoing_classes?.length || 0}
             </p>
             <p className="text-[10px] text-violet-500 mt-0.5 font-semibold">
-              Across all 16 sections
+              Across all sections
             </p>
           </div>
         </div>
@@ -288,7 +288,9 @@ const LiveTracker = () => {
                           {room.is_occupied ? 'OCCUPIED' : 'FREE'}
                         </span>
                       </div>
-                      <p className="text-[9px] text-slate-400 dark:text-slate-500 font-medium mt-1 uppercase tracking-wider">{room.building} · Floor {room.floor}</p>
+                      <p className="text-[9px] text-slate-400 dark:text-slate-500 font-medium mt-1 uppercase tracking-wider">
+                        {room.building ? room.building.replace(/block/i, 'Block') : 'FSH Block'} · {room.floor === 0 ? 'Ground Floor' : `${room.floor}${room.floor === 1 ? 'st' : room.floor === 2 ? 'nd' : room.floor === 3 ? 'rd' : 'th'} Floor`}
+                      </p>
                       <div className="flex items-center gap-1.5 mt-1">
                         <div className="flex-1 h-1 bg-slate-200/50 dark:bg-slate-800/50 rounded-full overflow-hidden">
                           <div

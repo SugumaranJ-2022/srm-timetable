@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ScanFace, X, Camera, ShieldCheck, CheckCircle2, AlertTriangle, 
-  Fingerprint, Upload, Sparkles, RefreshCw, KeyRound, ShieldAlert,
+  Fingerprint, Upload, RefreshCw, KeyRound, ShieldAlert,
   Clock, Check
 } from 'lucide-react';
 import { authApi } from '../services/api';
@@ -595,7 +595,7 @@ const FaceLockModal = ({
             {/* Auto-Capture Toggle */}
             <div className="flex items-center justify-between px-1 text-xs">
               <span className="text-slate-400 text-[11px] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                <Camera className="w-3.5 h-3.5 text-cyan-400" />
                 Auto-Capture when Face Positioned
               </span>
               <button

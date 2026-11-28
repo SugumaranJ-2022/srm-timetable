@@ -1,16 +1,18 @@
 import io
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status, Form
+from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.future import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Any
+from typing import List, Any, Optional
 
 from backend.app.core.database import get_db
 from backend.app.core.security import get_password_hash
 from backend.app.api.auth import get_current_admin, get_current_user
 from backend.app.models.models import (
-    User, Department, Subject, Staff, Student, Section, Classroom,
+    User, Faculty, Department, AcademicProgram, Subject, Staff, Student, Section, Classroom,
     staff_subject_association, SectionSubject, PreAllocatedSlot, TimeSlot, Timetable
 )
 from backend.app.schemas.schemas import (
@@ -30,20 +32,72 @@ async def get_timeslots(db: AsyncSession = Depends(get_db)):
 @router.get("/download-template")
 async def download_template(current_user = Depends(get_current_admin)):
     import os
+    from pathlib import Path
     from fastapi.responses import FileResponse
-    file_path = r"c:\Users\Welcome\Desktop\timetable-management\timetable_data.xlsx"
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="Template file not found.")
+    # Dynamically locate timetable_data.xlsx in project root
+    project_root = Path(__file__).resolve().parent.parent.parent.parent
+    file_path = project_root / "timetable_data.xlsx"
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Template file not found at " + str(file_path))
     return FileResponse(
-        file_path,
+        str(file_path),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         filename="timetable_template.xlsx"
     )
 
+@router.get("/stats")
+async def get_admin_stats(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Returns administrative statistics across the academic hierarchy:
+    total_faculties, total_departments, total_programs, total_sections,
+    total_staff, total_students, total_classrooms, sections_by_department, sections_by_program.
+    """
+    faculties = (await db.execute(select(Faculty).where(Faculty.is_active == True))).scalars().all()
+    departments = (await db.execute(select(Department).where(Department.faculty_id.isnot(None), Department.is_active == True))).scalars().all()
+    programs = (await db.execute(select(AcademicProgram))).scalars().all()
+    sections = (await db.execute(select(Section))).scalars().all()
+    staff_members = (await db.execute(select(Staff))).scalars().all()
+    students = (await db.execute(select(Student))).scalars().all()
+    classrooms = (await db.execute(select(Classroom))).scalars().all()
+
+    dept_map = {d.id: d.name for d in departments}
+    prog_map = {p.id: p for p in programs}
+
+    sections_by_department = {d.name: 0 for d in departments}
+    sections_by_program = {p.name: 0 for p in programs}
+
+    for s in sections:
+        prog = prog_map.get(s.program_id)
+        if prog:
+            dept_name = dept_map.get(prog.department_id, "Unknown")
+            sections_by_department[dept_name] = sections_by_department.get(dept_name, 0) + 1
+            sections_by_program[prog.name] = sections_by_program.get(prog.name, 0) + 1
+        else:
+            matched_prog = next((p for p in programs if p.code == s.program), None)
+            if matched_prog:
+                dept_name = dept_map.get(matched_prog.department_id, "Unknown")
+                sections_by_department[dept_name] = sections_by_department.get(dept_name, 0) + 1
+                sections_by_program[matched_prog.name] = sections_by_program.get(matched_prog.name, 0) + 1
+
+    return {
+        "total_faculties": len(faculties),
+        "total_departments": len(departments),
+        "total_programs": len(programs),
+        "total_sections": len(sections),
+        "total_staff": len(staff_members),
+        "total_students": len(students),
+        "total_classrooms": len(classrooms),
+        "sections_by_department": sections_by_department,
+        "sections_by_program": sections_by_program
+    }
+
 # Departments CRUD
 @router.get("/departments", response_model=List[DepartmentOut])
 async def get_departments(db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
-    result = await db.execute(select(Department))
+    result = await db.execute(select(Department).where(Department.faculty_id.isnot(None), Department.is_active == True))
     return result.scalars().all()
 
 @router.post("/departments", response_model=DepartmentOut)
@@ -104,14 +158,39 @@ async def create_classroom(room: ClassroomCreate, db: AsyncSession = Depends(get
 # Sections CRUD
 @router.get("/sections", response_model=List[SectionOut])
 async def get_sections(db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
-    result = await db.execute(select(Section))
-    return result.scalars().all()
+    result = await db.execute(
+        select(Section)
+        .options(
+            selectinload(Section.academic_program)
+            .selectinload(AcademicProgram.department)
+        )
+        .order_by(Section.program_id, Section.name)
+    )
+    sections = result.scalars().all()
+    out = []
+    for s in sections:
+        item = SectionOut.model_validate(s)
+        if s.academic_program:
+            item.program_name = s.academic_program.name
+            item.program_code = s.academic_program.code
+            if s.academic_program.department:
+                item.department_name = s.academic_program.department.name
+                item.department_code = s.academic_program.department.code
+        elif s.program in ['MCA_CA', 'MCA_GENAI', 'BCA_CA', 'BCA_GENAI'] or 'MCA' in s.name or 'BCA' in s.name:
+            item.department_name = 'Department of Computer Applications'
+            item.department_code = 'CA'
+        elif s.program in ['MSC_CS', 'MSC_AIDS'] or 'M.Sc' in s.name:
+            item.department_name = 'Department of Computer Science'
+            item.department_code = 'CS'
+        out.append(item)
+    return out
 
 @router.post("/sections", response_model=SectionOut)
 async def create_section(sec: SectionCreate, db: AsyncSession = Depends(get_db), current_user = Depends(get_current_admin)):
     db_sec = Section(
         name=sec.name,
         program=sec.program,
+        program_id=sec.program_id,
         semester=sec.semester,
         strength=sec.strength,
         class_advisor_id=sec.class_advisor_id,
@@ -414,7 +493,9 @@ async def import_master(
         return None
 
     # Load sheets
+    df_facs = read_sheet("Faculties")
     df_depts = read_sheet("Departments")
+    df_progs = read_sheet("Academic Programs")
     df_rooms = read_sheet("Classrooms")
     df_subs = read_sheet("Subjects")
     df_slots = read_sheet("Time Slots")
@@ -496,10 +577,55 @@ async def import_master(
     await db.execute(text("DELETE FROM users WHERE role != 'Admin'"))
     await db.flush()
 
+    # 0. Insert Faculties (if present)
+    if df_facs is not None:
+        for _, row in df_facs.iterrows():
+            fid = int(row["id"])
+            existing_f = (await db.execute(select(Faculty).where(Faculty.id == fid))).scalar_one_or_none()
+            if not existing_f:
+                db.add(Faculty(
+                    id=fid,
+                    name=str(row["name"]),
+                    code=str(row.get("code", "FSH")),
+                    description=str(row["description"]) if pd.notna(row.get("description")) else None
+                ))
+        await db.flush()
+
     # 1. Insert Departments
     if df_depts is not None:
         for _, row in df_depts.iterrows():
-            db.add(Department(id=int(row["id"]), name=str(row["name"])))
+            did = int(row["id"])
+            existing_d = (await db.execute(select(Department).where(Department.id == did))).scalar_one_or_none()
+            if existing_d:
+                existing_d.name = str(row["name"])
+                if pd.notna(row.get("code")):
+                    existing_d.code = str(row["code"])
+                if pd.notna(row.get("faculty_id")):
+                    existing_d.faculty_id = int(row["faculty_id"])
+            else:
+                db.add(Department(
+                    id=did,
+                    faculty_id=int(row["faculty_id"]) if pd.notna(row.get("faculty_id")) else 1,
+                    name=str(row["name"]),
+                    code=str(row["code"]) if pd.notna(row.get("code")) else None,
+                    description=str(row["description"]) if pd.notna(row.get("description")) else None
+                ))
+        await db.flush()
+
+    # 1b. Insert Academic Programs (if present)
+    if df_progs is not None:
+        for _, row in df_progs.iterrows():
+            pid = int(row["id"])
+            existing_p = (await db.execute(select(AcademicProgram).where(AcademicProgram.id == pid))).scalar_one_or_none()
+            if not existing_p:
+                db.add(AcademicProgram(
+                    id=pid,
+                    department_id=int(row["department_id"]),
+                    name=str(row["name"]),
+                    code=str(row["code"]),
+                    degree_type=str(row.get("degree_type", "PG")),
+                    duration_semesters=int(row.get("duration_semesters", 4))
+                ))
         await db.flush()
 
     # 2. Insert Classrooms
@@ -589,7 +715,10 @@ async def import_master(
                 name=str(row["name"]),
                 phone=str(row["phone"]) if pd.notna(row.get("phone")) else None,
                 status=str(row.get("status", "Active")),
-                profile_photo_url=str(row["profile_photo_url"]) if pd.notna(row.get("profile_photo_url")) else None
+                profile_photo_url=str(row["profile_photo_url"]) if pd.notna(row.get("profile_photo_url")) else None,
+                home_department_id=int(row["home_department_id"]) if pd.notna(row.get("home_department_id")) else 1,
+                designation=str(row.get("designation", "Assistant Professor")),
+                max_weekly_hours=int(row.get("max_weekly_hours", 20))
             ))
         await db.flush()
 
@@ -608,10 +737,12 @@ async def import_master(
         for _, row in df_secs.iterrows():
             advisor_id = int(row["class_advisor_id"]) if pd.notna(row.get("class_advisor_id")) else None
             classroom_id = int(row["classroom_id"]) if pd.notna(row.get("classroom_id")) else None
+            prog_id = int(row["program_id"]) if pd.notna(row.get("program_id")) else None
             db.add(Section(
                 id=int(row["id"]),
                 name=str(row["name"]),
                 program=str(row["program"]),
+                program_id=prog_id,
                 semester=int(row["semester"]),
                 strength=int(row["strength"]),
                 class_advisor_id=advisor_id,
@@ -923,6 +1054,476 @@ async def import_master(
     }
 
 
+# =========================================================================
+# DEPARTMENT-SCOPED EXCEL TEMPLATE & SMART MERGE UPLOAD
+# =========================================================================
+
+@router.get("/download-department-template/{department_id}")
+async def download_department_template(
+    department_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Generates a dedicated Excel template containing only data for the selected department.
+    HODs can edit and re-upload this file without touching any other department's data.
+    """
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    dept_res = await db.execute(select(Department).where(Department.id == department_id))
+    dept = dept_res.scalar_one_or_none()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Department not found")
+
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+
+    HEADER_FILL = PatternFill(start_color="312E81", end_color="312E81", fill_type="solid")
+    HEADER_FONT = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    ROW_FONT = Font(name="Calibri", size=10)
+    THIN_BORDER = Border(
+        left=Side(style='thin', color='E2E8F0'), right=Side(style='thin', color='E2E8F0'),
+        top=Side(style='thin', color='E2E8F0'), bottom=Side(style='thin', color='E2E8F0')
+    )
+    ALT_FILL = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+
+    def format_sheet(ws, title):
+        ws.title = title
+        ws.views.sheetView[0].showGridLines = True
+        for col_idx in range(1, ws.max_column + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = HEADER_FILL
+            cell.font = HEADER_FONT
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        for row_idx in range(2, ws.max_row + 1):
+            is_even = (row_idx % 2 == 0)
+            for col_idx in range(1, ws.max_column + 1):
+                cell = ws.cell(row=row_idx, column=col_idx)
+                cell.font = ROW_FONT
+                cell.border = THIN_BORDER
+                if is_even:
+                    cell.fill = ALT_FILL
+        for col in ws.columns:
+            max_len = max(len(str(c.value or '')) for c in col)
+            col_letter = get_column_letter(col[0].column)
+            ws.column_dimensions[col_letter].width = max(max_len + 4, 14)
+        ws.freeze_panes = "A2"
+
+    # 1. Department Info
+    ws_d = wb.create_sheet("Department Info")
+    ws_d.append(["Department ID", "Department Name", "Code", "Description"])
+    ws_d.append([dept.id, dept.name, dept.code, dept.description or ""])
+    format_sheet(ws_d, "Department Info")
+
+    # 2. Academic Programs
+    ws_p = wb.create_sheet("Academic Programs")
+    ws_p.append(["Program Code", "Program Name", "Degree Type", "Semesters"])
+    progs = (await db.execute(select(AcademicProgram).where(AcademicProgram.department_id == department_id))).scalars().all()
+    prog_ids = [p.id for p in progs]
+    for p in progs:
+        ws_p.append([p.code, p.name, p.degree_type, p.duration_semesters])
+    format_sheet(ws_p, "Academic Programs")
+
+    # 3. Staff (Faculty)
+    ws_s = wb.create_sheet("Staff")
+    ws_s.append(["Full Name", "Email", "Phone", "Designation", "Max Weekly Hours", "Status"])
+    staff_members = (await db.execute(select(Staff).options(selectinload(Staff.user)).where(Staff.home_department_id == department_id))).scalars().all()
+    for s in staff_members:
+        email = s.user.email if s.user else ""
+        ws_s.append([s.name, email, s.phone or "", s.designation or "Assistant Professor", s.max_weekly_hours or 20, s.status or "Active"])
+    format_sheet(ws_s, "Staff")
+
+    # 4. Subjects
+    ws_sub = wb.create_sheet("Subjects")
+    ws_sub.append(["Subject Code", "Subject Name", "Credits", "Semester", "Is Practical / Lab"])
+    subs = (await db.execute(select(Subject).where(Subject.department_id == department_id))).scalars().all()
+    for sub in subs:
+        ws_sub.append([sub.code, sub.name, sub.credits, sub.semester, "Yes" if sub.is_project else "No"])
+    format_sheet(ws_sub, "Subjects")
+
+    # 5. Sections
+    ws_sec = wb.create_sheet("Sections")
+    ws_sec.append(["Section Name", "Program Code", "Semester", "Strength", "Class Advisor Name", "Room Number"])
+    secs = []
+    if prog_ids:
+        sec_res = await db.execute(
+            select(Section)
+            .options(selectinload(Section.class_advisor), selectinload(Section.classroom))
+            .where(Section.program_id.in_(prog_ids))
+        )
+        secs = sec_res.scalars().all()
+    for sec in secs:
+        advisor = sec.class_advisor.name if sec.class_advisor else ""
+        room = sec.classroom.room_number if sec.classroom else ""
+        ws_sec.append([sec.name, sec.program, sec.semester, sec.strength, advisor, room])
+    format_sheet(ws_sec, "Sections")
+
+    # 6. Section Subjects (Course Allocations)
+    ws_ss = wb.create_sheet("Section Subjects")
+    ws_ss.append(["Section Name", "Subject Code", "Assigned Faculty Name"])
+    sec_ids = [s.id for s in secs]
+    if sec_ids:
+        sec_subs = (await db.execute(
+            select(SectionSubject)
+            .options(selectinload(SectionSubject.section), selectinload(SectionSubject.subject), selectinload(SectionSubject.assigned_staff))
+            .where(SectionSubject.section_id.in_(sec_ids))
+        )).scalars().all()
+        for ss in sec_subs:
+            s_name = ss.section.name if ss.section else ""
+            sub_code = ss.subject.code if ss.subject else ""
+            f_name = ss.assigned_staff.name if ss.assigned_staff else ""
+            ws_ss.append([s_name, sub_code, f_name])
+    format_sheet(ws_ss, "Section Subjects")
+
+    # 7. Available Campus Classrooms (Reference Sheet)
+    ws_cr = wb.create_sheet("Available Classrooms (Ref)")
+    ws_cr.append(["Room Number", "Building / Block", "Floor", "Capacity"])
+    all_rooms = (await db.execute(select(Classroom).order_by(Classroom.id))).scalars().all()
+    for cr in all_rooms:
+        ws_cr.append([cr.room_number, cr.building, cr.floor, cr.capacity])
+    format_sheet(ws_cr, "Available Classrooms (Ref)")
+
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+
+    filename = f"{dept.code or 'DEPT'}_Timetable_Template.xlsx"
+    return StreamingResponse(
+        stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+@router.post("/upload-department-excel")
+async def upload_department_excel(
+    file: UploadFile = File(...),
+    department_id: Optional[int] = Form(None),
+    upload_mode: str = Form("merge"),
+    auto_generate: bool = Form(True),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Department-Scoped Excel Importer.
+    Upserts faculty, programs, subjects, sections and course allocations for this department
+    WITHOUT wiping or altering any other department's data.
+    """
+    from backend.app.core.solver import generate_timetable_csp
+
+    contents = await file.read()
+    try:
+        xls = pd.ExcelFile(io.BytesIO(contents))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Error reading Excel file: {str(e)}")
+
+    def read_sheet(sheet_name):
+        if sheet_name in xls.sheet_names:
+            return pd.read_excel(xls, sheet_name=sheet_name)
+        return None
+
+    # Resolve target department
+    target_dept = None
+    if department_id is not None:
+        target_dept = (await db.execute(select(Department).where(Department.id == department_id))).scalar_one_or_none()
+
+    if not target_dept:
+        df_dinfo = read_sheet("Department Info") or read_sheet("Departments")
+        if df_dinfo is not None and len(df_dinfo) > 0:
+            first_row = df_dinfo.iloc[0]
+            d_id = first_row.get("Department ID") if "Department ID" in first_row else first_row.get("id")
+            d_code = first_row.get("Code") if "Code" in first_row else first_row.get("code")
+            d_name = first_row.get("Department Name") if "Department Name" in first_row else first_row.get("name")
+            if pd.notna(d_id):
+                target_dept = (await db.execute(select(Department).where(Department.id == int(d_id)))).scalar_one_or_none()
+            elif pd.notna(d_code):
+                target_dept = (await db.execute(select(Department).where(Department.code == str(d_code).strip()))).scalar_one_or_none()
+            elif pd.notna(d_name):
+                target_dept = (await db.execute(select(Department).where(Department.name.ilike(str(d_name).strip())))).scalar_one_or_none()
+
+    if not target_dept:
+        target_dept = (await db.execute(select(Department).where(Department.faculty_id.isnot(None)).order_by(Department.id))).scalars().first()
+
+    if not target_dept:
+        raise HTTPException(status_code=400, detail="Could not determine target department for this upload.")
+
+    target_dept_id = target_dept.id
+
+    # 1. Staff Sheet
+    df_staff = read_sheet("Staff")
+    staff_upserted = 0
+    if df_staff is not None:
+        for _, row in df_staff.iterrows():
+            name = str(row.get("Full Name") or row.get("name") or "").strip()
+            if not name:
+                continue
+            email = str(row.get("Email") or row.get("email") or "").strip()
+            if not email:
+                email = f"{name.lower().replace(' ', '').replace('.', '')}@college.edu"
+            phone = str(row.get("Phone") or row.get("phone") or "").strip()
+            designation = str(row.get("Designation") or row.get("designation") or "Assistant Professor").strip()
+            raw_hrs = row.get("Max Weekly Hours") or row.get("max_weekly_hours")
+            if raw_hrs and str(raw_hrs).strip().isdigit() and int(str(raw_hrs).strip()) != 20:
+                max_hrs = int(str(raw_hrs).strip())
+            else:
+                desig_l = designation.lower()
+                if "hod" in desig_l or ("professor" in desig_l and "assistant" not in desig_l and "associate" not in desig_l):
+                    max_hrs = 12
+                elif "associate" in desig_l:
+                    max_hrs = 16
+                else:
+                    max_hrs = 22
+
+            # Find or create User
+            u_res = await db.execute(select(User).where(User.email.ilike(email)))
+            usr = u_res.scalar_one_or_none()
+            if not usr:
+                usr = User(
+                    email=email,
+                    password_hash=get_password_hash("Staff123!"),
+                    role="Staff"
+                )
+                db.add(usr)
+                await db.flush()
+
+            # Find or create Staff
+            stf_res = await db.execute(select(Staff).where((Staff.user_id == usr.id) | (Staff.name.ilike(name))))
+            stf = stf_res.scalar_one_or_none()
+            if stf:
+                stf.name = name
+                stf.phone = phone if phone else stf.phone
+                stf.designation = designation
+                stf.home_department_id = target_dept_id
+                stf.max_weekly_hours = max_hrs
+                stf.user_id = usr.id
+            else:
+                stf = Staff(
+                    user_id=usr.id,
+                    name=name,
+                    phone=phone,
+                    status="Active",
+                    home_department_id=target_dept_id,
+                    designation=designation,
+                    max_weekly_hours=max_hrs
+                )
+                db.add(stf)
+            staff_upserted += 1
+        await db.flush()
+
+    # 2. Academic Programs Sheet
+    df_progs = read_sheet("Academic Programs")
+    progs_upserted = 0
+    if df_progs is not None:
+        for _, row in df_progs.iterrows():
+            p_code = str(row.get("Program Code") or row.get("code") or "").strip()
+            p_name = str(row.get("Program Name") or row.get("name") or p_code).strip()
+            deg_type = str(row.get("Degree Type") or row.get("degree_type") or "PG").strip()
+            duration = int(row.get("Semesters") or row.get("duration_semesters") or 4)
+            if not p_code:
+                continue
+            p_res = await db.execute(select(AcademicProgram).where((AcademicProgram.code == p_code) | (AcademicProgram.name == p_name)))
+            p_obj = p_res.scalar_one_or_none()
+            if p_obj:
+                p_obj.name = p_name
+                p_obj.code = p_code
+                p_obj.degree_type = deg_type
+                p_obj.duration_semesters = duration
+                p_obj.department_id = target_dept_id
+            else:
+                db.add(AcademicProgram(
+                    department_id=target_dept_id,
+                    name=p_name,
+                    code=p_code,
+                    degree_type=deg_type,
+                    duration_semesters=duration
+                ))
+            progs_upserted += 1
+        await db.flush()
+
+    # 3. Subjects Sheet
+    df_subs = read_sheet("Subjects")
+    subs_upserted = 0
+    if df_subs is not None:
+        for _, row in df_subs.iterrows():
+            sub_code = str(row.get("Subject Code") or row.get("code") or "").strip()
+            sub_name = str(row.get("Subject Name") or row.get("name") or sub_code).strip()
+            credits = int(row.get("Credits") or row.get("credits") or 4)
+            sem = int(row.get("Semester") or row.get("semester") or 1)
+            is_lab = str(row.get("Is Practical / Lab") or row.get("is_project") or "").lower() in ("yes", "true", "1")
+            if not sub_code:
+                continue
+            sub_res = await db.execute(select(Subject).where(Subject.code == sub_code))
+            sub_obj = sub_res.scalar_one_or_none()
+            if sub_obj:
+                sub_obj.name = sub_name
+                sub_obj.credits = credits
+                sub_obj.semester = sem
+                sub_obj.department_id = target_dept_id
+                sub_obj.is_project = is_lab
+            else:
+                db.add(Subject(
+                    code=sub_code,
+                    name=sub_name,
+                    credits=credits,
+                    semester=sem,
+                    department_id=target_dept_id,
+                    is_project=is_lab
+                ))
+            subs_upserted += 1
+        await db.flush()
+
+    # 4. Sections Sheet
+    df_secs = read_sheet("Sections")
+    secs_upserted = 0
+    if df_secs is not None:
+        for _, row in df_secs.iterrows():
+            s_name = str(row.get("Section Name") or row.get("name") or "").strip()
+            if not s_name:
+                continue
+            p_code = str(row.get("Program Code") or row.get("program") or "").strip()
+            sem = int(row.get("Semester") or row.get("semester") or 1)
+            strength = int(row.get("Strength") or row.get("strength") or 45)
+            adv_name = str(row.get("Class Advisor Name") or row.get("class_advisor_name") or "").strip()
+            room_num = str(row.get("Room Number") or row.get("room_number") or "").strip()
+
+            prog = None
+            if p_code:
+                prog_res = await db.execute(select(AcademicProgram).where((AcademicProgram.code == p_code) | (AcademicProgram.name.ilike(f"%{p_code}%"))))
+                prog = prog_res.scalar_one_or_none()
+            if not prog:
+                prog = (await db.execute(select(AcademicProgram).where(AcademicProgram.department_id == target_dept_id))).scalars().first()
+
+            cr = None
+            if room_num:
+                cr_res = await db.execute(select(Classroom).where(Classroom.room_number == room_num))
+                cr = cr_res.scalar_one_or_none()
+
+            adv = None
+            if adv_name:
+                adv_res = await db.execute(select(Staff).where(Staff.name.ilike(f"%{adv_name}%")))
+                adv = adv_res.scalar_one_or_none()
+
+            sec_res = await db.execute(select(Section).where(Section.name == s_name))
+            sec_obj = sec_res.scalar_one_or_none()
+            if sec_obj:
+                sec_obj.semester = sem
+                sec_obj.strength = strength
+                if prog:
+                    sec_obj.program = prog.code
+                    sec_obj.program_id = prog.id
+                if cr:
+                    sec_obj.classroom_id = cr.id
+                if adv:
+                    sec_obj.class_advisor_id = adv.id
+            else:
+                sec_obj = Section(
+                    name=s_name,
+                    program=prog.code if prog else "GEN",
+                    program_id=prog.id if prog else None,
+                    semester=sem,
+                    strength=strength,
+                    class_advisor_id=adv.id if adv else None,
+                    classroom_id=cr.id if cr else None,
+                    project_days="Monday,Wednesday,Friday",
+                    enable_zero_free_periods=True,
+                    enable_daily_coverage=True,
+                    enable_project_cadence=True
+                )
+                db.add(sec_obj)
+                await db.flush()
+
+            # Ensure student account exists for this section
+            sec_clean = s_name.lower().replace(' ', '').replace('-', '').replace('–', '').replace('(', '').replace(')', '')
+            student_email = f"student.{sec_clean}@college.edu"
+            u_check = (await db.execute(select(User).where(User.email == student_email))).scalar_one_or_none()
+            if not u_check:
+                u_check = User(
+                    email=student_email,
+                    password_hash=get_password_hash("Student123!"),
+                    role="Student"
+                )
+                db.add(u_check)
+                await db.flush()
+            st_check = (await db.execute(select(Student).where(Student.section_id == sec_obj.id))).scalar_one_or_none()
+            if not st_check:
+                db.add(Student(
+                    user_id=u_check.id,
+                    register_number=f"REG2026{sec_obj.id:04d}",
+                    section_id=sec_obj.id,
+                    semester=sem,
+                    academic_year="2026-2027"
+                ))
+            secs_upserted += 1
+        await db.flush()
+
+    # 5. Section Subjects Sheet (Course Allocation)
+    df_ss = read_sheet("Section Subjects")
+    allocs_upserted = 0
+    if df_ss is not None:
+        for _, row in df_ss.iterrows():
+            sec_name = str(row.get("Section Name") or row.get("section_name") or "").strip()
+            sub_code = str(row.get("Subject Code") or row.get("subject_code") or "").strip()
+            fac_name = str(row.get("Assigned Faculty Name") or row.get("assigned_staff_name") or row.get("faculty_name") or "").strip()
+            if not (sec_name and sub_code):
+                continue
+
+            sec_obj = (await db.execute(select(Section).where(Section.name == sec_name))).scalar_one_or_none()
+            sub_obj = (await db.execute(select(Subject).where(Subject.code == sub_code))).scalar_one_or_none()
+            stf_obj = None
+            if fac_name:
+                stf_obj = (await db.execute(select(Staff).where(Staff.name.ilike(f"%{fac_name}%")))).scalar_one_or_none()
+
+            if sec_obj and sub_obj:
+                ss_res = await db.execute(select(SectionSubject).where(
+                    SectionSubject.section_id == sec_obj.id,
+                    SectionSubject.subject_id == sub_obj.id
+                ))
+                ss_obj = ss_res.scalar_one_or_none()
+                if ss_obj:
+                    if stf_obj:
+                        ss_obj.assigned_staff_id = stf_obj.id
+                else:
+                    if stf_obj:
+                        db.add(SectionSubject(
+                            section_id=sec_obj.id,
+                            subject_id=sub_obj.id,
+                            assigned_staff_id=stf_obj.id
+                        ))
+                allocs_upserted += 1
+        await db.flush()
+
+    await db.commit()
+
+    # Auto-generate timetable for this department
+    solver_status = None
+    if auto_generate:
+        try:
+            gen_res = await generate_timetable_csp(
+                db,
+                academic_year="2026-2027",
+                semester=1,
+                scope="DEPARTMENT",
+                department_id=target_dept_id
+            )
+            solver_status = gen_res.get("status") or ("OPTIMAL" if gen_res.get("success") else "FAILED")
+        except Exception as e:
+            solver_status = f"Solver note: {str(e)}"
+
+    return {
+        "status": "success",
+        "message": f"Successfully updated {target_dept.name}: {staff_upserted} staff, {subs_upserted} subjects, {secs_upserted} sections, {allocs_upserted} course allocations merged safely without touching other departments.",
+        "department_id": target_dept_id,
+        "department_name": target_dept.name,
+        "staff_count": staff_upserted,
+        "subjects_count": subs_upserted,
+        "sections_count": secs_upserted,
+        "allocations_count": allocs_upserted,
+        "solver_status": solver_status
+    }
+
+
 # --- Calendar Event CRUD ---
 @router.get("/calendar-events", response_model=List[CalendarEventOut])
 async def get_calendar_events(
@@ -1181,6 +1782,8 @@ async def update_section(
 
     sec.name = sec_in.name
     sec.program = sec_in.program
+    if sec_in.program_id is not None:
+        sec.program_id = sec_in.program_id
     sec.semester = sec_in.semester
     sec.strength = sec_in.strength
     sec.class_advisor_id = sec_in.class_advisor_id

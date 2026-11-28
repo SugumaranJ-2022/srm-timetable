@@ -6,7 +6,7 @@ import traceback
 
 from backend.app.core.config import settings
 from backend.app.core.database import Base, engine
-from backend.app.api import auth, admin, timetables
+from backend.app.api import auth, admin, timetables, attendance, leave, reservations, examinations, ai_assistant, analytics, reports, notifications, hierarchy
 
 async def init_db_and_seed():
     async with engine.begin() as conn:
@@ -126,6 +126,15 @@ async def global_exception_handler(request: Request, exc: Exception):
 app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
 app.include_router(timetables.router, prefix=settings.API_V1_STR)
+app.include_router(attendance.router, prefix=settings.API_V1_STR)
+app.include_router(leave.router, prefix=settings.API_V1_STR)
+app.include_router(reservations.router, prefix=settings.API_V1_STR)
+app.include_router(examinations.router, prefix=settings.API_V1_STR)
+app.include_router(ai_assistant.router, prefix=settings.API_V1_STR)
+app.include_router(analytics.router, prefix=settings.API_V1_STR)
+app.include_router(reports.router, prefix=settings.API_V1_STR)
+app.include_router(notifications.router, prefix=settings.API_V1_STR)
+app.include_router(hierarchy.router, prefix=settings.API_V1_STR)
 
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
