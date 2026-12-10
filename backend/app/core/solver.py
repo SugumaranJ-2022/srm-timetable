@@ -346,7 +346,8 @@ async def generate_timetable_csp(
             model.AddAtMostOne(vars_list)
 
     # Constraint 3B: Staff Weekly Workload Cap (Seniority-based Workload Protection)
-    # Ensure no staff member is scheduled for more periods in a week than their max_weekly_hours
+    # Soft constraint: strongly penalize exceeding max_weekly_hours so pre-assigned master loads > cap remain solvable
+    staff_overload_penalties = []
     staff_ids_all = list({ss.assigned_staff_id for ss in section_subjects if ss.assigned_staff_id})
     res_staff = await db.execute(select(Staff).where(Staff.id.in_(staff_ids_all)))
     staff_dict = {s.id: s for s in res_staff.scalars().all()}
@@ -358,7 +359,9 @@ async def generate_timetable_csp(
                 if t.slot_type != "Break" and (s_id, t.id) in staff_timeslot_vars:
                     all_staff_weekly_vars.extend(staff_timeslot_vars[(s_id, t.id)])
             if all_staff_weekly_vars:
-                model.Add(sum(all_staff_weekly_vars) <= stf.max_weekly_hours)
+                overload_var = model.NewIntVar(0, len(all_staff_weekly_vars), f"staff_overload_{s_id}")
+                model.Add(overload_var >= sum(all_staff_weekly_vars) - stf.max_weekly_hours)
+                staff_overload_penalties.append(overload_var)
 
     # Constraint 4: Room Contention
     # A classroom cannot hold more than 1 section at the same timeslot
@@ -606,8 +609,9 @@ async def generate_timetable_csp(
                     model.Add(pen == 1 - X[(s.id, t_p5.id, project_ss.subject_id)])
                     project_position_penalties.append(pen)
 
-    # Objective: Minimize cognitive saturation penalties, staff load imbalance, staff daily idle gaps, and project position deviation
+    # Objective: Minimize staff overload, cognitive saturation penalties, staff load imbalance, staff daily idle gaps, and project position deviation
     model.Minimize(
+        sum(staff_overload_penalties) * 50 +
         sum(day_penalties) * 20 + 
         max_daily_staff_load * 10 + 
         sum(staff_day_gaps) * 4 + 

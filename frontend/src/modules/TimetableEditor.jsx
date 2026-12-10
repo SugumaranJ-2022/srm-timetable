@@ -109,8 +109,14 @@ const TimetableEditor = () => {
     setIsDirty(false);
     try {
       const tt = await timetableApi.getSectionTimetable(sectionId);
-      setTimetable(tt);
-      setDraftDetails(tt.details);
+      if (!tt || !tt.id) {
+        setTimetable(null);
+        setDraftDetails([]);
+        setError('No active timetable generated yet for this section. Click auto-generate.');
+      } else {
+        setTimetable(tt);
+        setDraftDetails(tt.details || []);
+      }
 
       // Timeslots are constructed manually
       const baselineSlots = [];

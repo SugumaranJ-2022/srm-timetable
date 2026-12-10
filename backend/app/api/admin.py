@@ -3,6 +3,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status, Form
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,9 +109,29 @@ async def create_department(dept: DepartmentCreate, db: AsyncSession = Depends(g
     if existing_dept:
         return existing_dept
 
-    db_dept = Department(name=dept.name)
+    faculty_id = dept.faculty_id
+    if faculty_id is None:
+        fac_res = await db.execute(select(Faculty.id).where(Faculty.is_active == True).order_by(Faculty.id).limit(1))
+        faculty_id = fac_res.scalar_one_or_none()
+
+    db_dept = Department(
+        name=dept.name,
+        faculty_id=faculty_id,
+        code=dept.code,
+        description=dept.description,
+        hod_staff_id=dept.hod_staff_id,
+        is_active=dept.is_active if dept.is_active is not None else True,
+    )
     db.add(db_dept)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing_res = await db.execute(select(Department).where(Department.name == dept.name))
+        existing_dept = existing_res.scalar_one_or_none()
+        if existing_dept:
+            return existing_dept
+        raise HTTPException(status_code=400, detail="Department with this name or code already exists")
     await db.refresh(db_dept)
     return db_dept
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { adminApi, timetableApi } from '../services/api';
 import DataGrid from '../components/DataGrid';
 import { 
@@ -28,6 +28,8 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const hasLoadedRef = useRef(false);
+  const deptInitAttemptedRef = useRef(false);
 
   // Registry States
   const [staff, setStaff] = useState([]);
@@ -116,6 +118,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
         adminApi.getTimeSlots()
       ]);
       setDepartments(depts);
+      hasLoadedRef.current = true;
       setStaff(listStaff);
       setStudents(listStudents);
       setClassrooms(listRooms);
@@ -137,10 +140,11 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
     loadData();
   }, []);
 
-  // Initialize standard department if empty
+  // Initialize standard department if empty after initial load completes
   useEffect(() => {
     const checkDept = async () => {
-      if (departments.length === 0 && !loading) {
+      if (hasLoadedRef.current && !deptInitAttemptedRef.current && departments.length === 0 && !loading) {
+        deptInitAttemptedRef.current = true;
         try {
           await adminApi.createDepartment("Computer Applications");
           loadData();
@@ -148,7 +152,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
       }
     };
     checkDept();
-  }, [departments]);
+  }, [departments, loading]);
 
   // Error Message Formatting Helper (safely handles strings, arrays, objects from FastAPI)
   const getErrorMessage = (err, fallback = 'Operation failed.') => {

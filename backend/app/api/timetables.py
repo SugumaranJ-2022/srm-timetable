@@ -416,7 +416,20 @@ async def get_section_timetable(
     timetable = result.scalars().first()
     
     if not timetable:
-        raise HTTPException(status_code=404, detail="Timetable not found for this section.")
+        sec_res = await db.execute(select(Section).where(Section.id == section_id))
+        section = sec_res.scalar_one_or_none()
+        if not section:
+            raise HTTPException(status_code=404, detail="Section not found.")
+        return {
+            "id": 0,
+            "section_id": section.id,
+            "academic_year": "2026-2027",
+            "semester": section.semester or 1,
+            "is_active": False,
+            "is_published": False,
+            "version": 0,
+            "details": []
+        }
 
     # Check publish status for non-admin users
     if current_user.role != "Admin" and not getattr(timetable, 'is_published', False):
