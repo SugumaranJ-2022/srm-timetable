@@ -2344,10 +2344,17 @@ async def ai_auto_substitute(
     sub_res = await db.execute(select(Substitution).where(Substitution.date == req.date))
     all_date_subs = sub_res.scalars().all()
     existing_sub_map = {s.timetable_detail_id: s for s in all_date_subs if s.original_staff_id == req.staff_id}
-    busy_as_sub = {s.substitute_staff_id for s in all_date_subs}
+    busy_as_sub = {(s.substitute_staff_id, s.timeslot_id) for s in all_date_subs}
 
     # All staff & competencies
-    all_staff = (await db.execute(select(Staff).options(selectinload(Staff.subjects), selectinload(Staff.department)))).scalars().all()
+    all_staff = (await db.execute(
+        select(Staff).options(
+            selectinload(Staff.subjects),
+            selectinload(Staff.home_department),
+            selectinload(Staff.user)
+        )
+    )).scalars().all()
+    orig_staff = next((s for s in all_staff if s.id == req.staff_id), None)
     
     # Active timetable mappings for availability check
     all_details = (await db.execute(
@@ -2382,7 +2389,7 @@ async def ai_auto_substitute(
                 continue
 
             # Availability
-            if occupied_schedule.get((st.id, d.timeslot_id), False) or st.id in busy_as_sub:
+            if occupied_schedule.get((st.id, d.timeslot_id), False) or (st.id, d.timeslot_id) in busy_as_sub:
                 continue
 
             # Scoring factors
@@ -2396,8 +2403,7 @@ async def ai_auto_substitute(
                 tags.append("Subject Specialist")
 
             # Department match
-            orig_staff = next((s for s in all_staff if s.id == req.staff_id), None)
-            if orig_staff and orig_staff.department_id == st.department_id:
+            if orig_staff and orig_staff.home_department_id and orig_staff.home_department_id == st.home_department_id:
                 score += 15
                 tags.append("Same Department")
 
@@ -2412,9 +2418,11 @@ async def ai_auto_substitute(
             ranked_candidates.append({
                 "staff_id": st.id,
                 "name": st.name,
-                "email": st.email,
-                "department": st.department.name if st.department else "General",
+                "email": st.user.email if st.user else None,
+                "department": st.home_department.name if st.home_department else "General",
+                "score": final_score,
                 "match_percentage": final_score,
+                "reason": " · ".join(tags),
                 "reasons": tags,
                 "current_sub_count": current_subs
             })
@@ -2433,10 +2441,11 @@ async def ai_auto_substitute(
                 timetable_detail_id=d.id
             )
             db.add(new_sub)
-            busy_as_sub.add(best_candidate["staff_id"])
+            busy_as_sub.add((best_candidate["staff_id"], d.timeslot_id))
             assigned_count += 1
             is_already_substituted = True
 
+        room_num = d.classroom.room_number if d.classroom else None
         recommendations.append({
             "timetable_detail_id": d.id,
             "period_number": ts.period_number,
@@ -2444,14 +2453,19 @@ async def ai_auto_substitute(
             "subject_name": d.subject.name if d.subject else "Class",
             "subject_code": d.subject.code if d.subject else "",
             "section_name": section_name,
-            "classroom_name": d.classroom.name if d.classroom else "N/A",
+            "room_number": room_num,
+            "classroom_name": room_num or "N/A",
             "is_substituted": is_already_substituted,
+            "selected_candidate": best_candidate,
             "best_match": best_candidate,
             "all_candidates": ranked_candidates[:5]
         })
 
     if req.auto_apply and assigned_count > 0:
         await db.commit()
+
+    covered_count = sum(1 for r in recommendations if r["best_match"] is not None or r["is_substituted"])
+    coverage_rate = f"{round((covered_count / len(recommendations)) * 100)}%" if recommendations else "100%"
 
     return {
         "staff_id": req.staff_id,
@@ -2460,6 +2474,8 @@ async def ai_auto_substitute(
         "total_periods": len(details),
         "auto_applied": req.auto_apply,
         "assigned_count": assigned_count,
+        "auto_assigned_count": assigned_count,
+        "coverage_rate": coverage_rate,
         "recommendations": recommendations,
         "message": f"AI Engine evaluated {len(details)} periods. {assigned_count} optimal substitutes successfully assigned." if req.auto_apply else f"AI Engine generated recommendations for {len(details)} periods."
     }

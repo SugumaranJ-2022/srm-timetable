@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { adminApi, timetableApi } from '../services/api';
 import DataGrid from '../components/DataGrid';
-import { 
-  Plus, Upload, ShieldAlert, CheckCircle, GraduationCap, Home, BookOpen, Layers, 
+import {
+  Plus, Upload, ShieldAlert, CheckCircle, GraduationCap, Home, BookOpen, Layers,
   FileSpreadsheet, Download, Info, Database, ChevronDown, ChevronUp, Users, AlertTriangle, Trash2, Calendar,
   Lock, Unlock, Send, Globe, Check, Pencil
 } from 'lucide-react';
@@ -40,7 +40,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
   const [departments, setDepartments] = useState([]);
   const [secSubs, setSecSubs] = useState([]);
   const [timeslots, setTimeslots] = useState([]);
-  
+
   // UG Pre-allocation & Publish States
   const [preAllocatedSlots, setPreAllocatedSlots] = useState([]);
   const [publishStatus, setPublishStatus] = useState({ is_published: false, published_count: 0, total_count: 0 });
@@ -148,7 +148,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
         try {
           await adminApi.createDepartment("Computer Applications");
           loadData();
-        } catch (e) {}
+        } catch (e) { }
       }
     };
     checkDept();
@@ -261,7 +261,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
     try {
       let deptId = null;
       const typedDeptName = (quickSubForm.department_name || '').trim();
-      
+
       if (typedDeptName) {
         const existingDept = departments.find(
           d => d.name.toLowerCase() === typedDeptName.toLowerCase()
@@ -331,8 +331,8 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
     setSuccess('');
     try {
       const res = await timetableApi.publishTimetables(newStatus);
-      setSuccess(newStatus 
-        ? 'Timetable completed & PUBLISHED! It is now live and visible under all Staff & Class login IDs.' 
+      setSuccess(newStatus
+        ? 'Timetable completed & PUBLISHED! It is now live and visible under all Staff & Class login IDs.'
         : 'Timetable UNPUBLISHED. It is now in draft mode and hidden from non-admin logins.'
       );
       loadData();
@@ -735,29 +735,32 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
       { key: 'id', header: 'ID' },
       { key: 'name', header: 'Name' },
       { key: 'phone', header: 'Phone' },
-      { key: 'status', header: 'Status', render: (row) => (
-        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-          row.status === 'Active' ? 'bg-green-500/10 text-green-650 dark:text-green-400 border border-green-500/20' : 'bg-red-500/10 text-red-550 dark:text-red-400'
-        }`}>{row.status}</span>
-      )},
-      { key: 'actions', header: 'Actions', sortable: false, render: (row) => (
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => openEditModal('staff', row)}
-            className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
-            title="Edit Staff Member"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => handleDeleteStaff(row)}
-            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-            title="Delete Staff Member"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {
+        key: 'status', header: 'Status', render: (row) => (
+          <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${row.status === 'Active' ? 'bg-green-500/10 text-green-650 dark:text-green-400 border border-green-500/20' : 'bg-red-500/10 text-red-550 dark:text-red-400'
+            }`}>{row.status}</span>
+        )
+      },
+      {
+        key: 'actions', header: 'Actions', sortable: false, render: (row) => (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openEditModal('staff', row)}
+              className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
+              title="Edit Staff Member"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDeleteStaff(row)}
+              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
+              title="Delete Staff Member"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )
+      }
     ],
     classrooms: [
       { key: 'id', header: 'ID' },
@@ -765,51 +768,57 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
       { key: 'building', header: 'Building' },
       { key: 'floor', header: 'Floor' },
       { key: 'capacity', header: 'Capacity' },
-      { key: 'is_available', header: 'Availability', render: (row) => (
-        <span>{row.is_available ? 'Available' : 'Reserved'}</span>
-      )},
-      { key: 'actions', header: 'Actions', sortable: false, render: (row) => (
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => openEditModal('classrooms', row)}
-            className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
-            title="Edit Classroom"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => handleDeleteClassroom(row)}
-            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-            title="Delete Classroom"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {
+        key: 'is_available', header: 'Availability', render: (row) => (
+          <span>{row.is_available ? 'Available' : 'Reserved'}</span>
+        )
+      },
+      {
+        key: 'actions', header: 'Actions', sortable: false, render: (row) => (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openEditModal('classrooms', row)}
+              className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
+              title="Edit Classroom"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDeleteClassroom(row)}
+              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
+              title="Delete Classroom"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )
+      }
     ],
     subjects: [
       { key: 'code', header: 'Subject Code' },
       { key: 'name', header: 'Subject Name' },
       { key: 'credits', header: 'Credits' },
       { key: 'semester', header: 'Semester' },
-      { key: 'actions', header: 'Actions', sortable: false, render: (row) => (
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => openEditModal('subjects', row)}
-            className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
-            title="Edit Subject"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => handleDeleteSubject(row)}
-            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-            title="Delete Subject"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {
+        key: 'actions', header: 'Actions', sortable: false, render: (row) => (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openEditModal('subjects', row)}
+              className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
+              title="Edit Subject"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDeleteSubject(row)}
+              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
+              title="Delete Subject"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )
+      }
     ],
     sections: [
       { key: 'name', header: 'Section Name' },
@@ -817,47 +826,51 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
       { key: 'strength', header: 'Cohort Size' },
       { key: 'classroom_id', header: 'Designated Room', render: (row) => classrooms.find(c => c.id === row.classroom_id)?.room_number || 'None' },
       { key: 'class_advisor_id', header: 'Class Advisor', render: (row) => staff.find(s => s.id === row.class_advisor_id)?.name || 'None' },
-      { key: 'actions', header: 'Actions', sortable: false, render: (row) => (
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => openEditModal('sections', row)}
-            className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
-            title="Edit Section"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => handleDeleteSection(row)}
-            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-            title="Delete Section"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {
+        key: 'actions', header: 'Actions', sortable: false, render: (row) => (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openEditModal('sections', row)}
+              className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
+              title="Edit Section"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDeleteSection(row)}
+              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
+              title="Delete Section"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )
+      }
     ],
     mappings: [
       { key: 'section_id', header: 'Section ID', render: (row) => sections.find(s => s.id === row.section_id)?.name || row.section_id },
       { key: 'subject_id', header: 'Subject Code', render: (row) => subjects.find(s => s.id === row.subject_id)?.code || row.subject_id },
       { key: 'assigned_staff_id', header: 'Faculty Teacher', render: (row) => staff.find(s => s.id === row.assigned_staff_id)?.name || row.assigned_staff_id },
-      { key: 'actions', header: 'Actions', sortable: false, render: (row) => (
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => openEditModal('mappings', row)}
-            className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
-            title="Edit Mapping"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => handleDeleteSectionSubject(row)}
-            className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-            title="Delete Mapping"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {
+        key: 'actions', header: 'Actions', sortable: false, render: (row) => (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openEditModal('mappings', row)}
+              className="p-1.5 rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
+              title="Edit Mapping"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDeleteSectionSubject(row)}
+              className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
+              title="Delete Mapping"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )
+      }
     ]
   };
 
@@ -879,9 +892,6 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
             <Database className="w-7 h-7 text-brand-500" />
             Institutional Registry
           </h2>
-          <p className="text-slate-550 dark:text-slate-400 mt-1 text-sm md:text-base">
-            Wipe, load master data, and configure classrooms, staff roster, courses, and schedules.
-          </p>
         </div>
       </div>
 
@@ -944,14 +954,14 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
 
       {/* Grid Layout: Master Upload left, Registries right */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8 items-start">
-        
+
         {/* LEFT COLUMN: Master Excel Control Panel */}
         <div className="space-y-6">
-          
+
           {/* Master Upload Premium Panel */}
           <div className="glass-panel p-6 rounded-3xl border border-brand-500/15 dark:border-brand-500/10 relative overflow-hidden bg-gradient-to-br from-white to-brand-500/5 dark:from-slate-900/30 dark:to-brand-600/5 shadow-md">
             <div className="absolute top-0 right-0 w-24 h-24 bg-brand-500/5 rounded-full blur-2xl"></div>
-            
+
             <div className="flex items-center gap-2.5 mb-4">
               <FileSpreadsheet className="w-5 h-5 text-brand-500" />
               <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-wide">Master Excel Console</h3>
@@ -997,7 +1007,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
                   <Database className="w-4 h-4" />
                   Wipe & Reload
                 </button>
-                
+
                 <button
                   type="button"
                   onClick={handleTemplateDownload}
@@ -1013,7 +1023,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
           {/* Wipe System Data Panel */}
           <div className="glass-panel p-6 rounded-3xl border border-red-500/15 dark:border-red-500/10 relative overflow-hidden bg-gradient-to-br from-white to-red-500/5 dark:from-slate-900/30 dark:to-red-650/5 shadow-md">
             <div className="absolute top-0 right-0 w-24 h-24 bg-red-500/5 rounded-full blur-2xl"></div>
-            
+
             <div className="flex items-center gap-2.5 mb-3">
               <Trash2 className="w-5 h-5 text-red-500" />
               <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-wide">Wipe & Reset System Data</h3>
@@ -1105,18 +1115,17 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
         {/* RIGHT COLUMN: Registries Browser */}
         <div className="lg:col-span-2 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            
+
             {/* Sub Navigation Tabs */}
             <div className="flex flex-wrap gap-1 p-1 bg-slate-200/40 dark:bg-slate-950/40 rounded-xl border border-slate-200 dark:border-slate-800/40 max-w-max">
               {['ug_prealloc', 'staff', 'classrooms', 'subjects', 'sections', 'mappings'].map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
-                  className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-                    activeTab === tab 
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/30' 
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 ${activeTab === tab
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/30'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-850 dark:hover:text-slate-200'
-                  }`}
+                    }`}
                 >
                   {tab === 'ug_prealloc' && <Lock className="w-3 h-3 text-amber-500" />}
                   {tab === 'ug_prealloc' ? 'UG Pre-Alloc & Publish' : tab === 'mappings' ? 'Subject Maps' : tab}
@@ -1139,30 +1148,28 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
           {/* Render Tab Content */}
           {activeTab === 'ug_prealloc' ? (
             <div className="space-y-6">
-              
+
               {/* Publication Status & Release Control Panel */}
-              <div className={`p-6 rounded-3xl border transition-all duration-300 shadow-md ${
-                publishStatus.is_published
+              <div className={`p-6 rounded-3xl border transition-all duration-300 shadow-md ${publishStatus.is_published
                   ? 'bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-teal-500/10 dark:from-emerald-950/40 dark:via-slate-900/60 dark:to-teal-950/30 border-emerald-500/30 dark:border-emerald-500/40'
                   : 'bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-orange-500/10 dark:from-amber-950/40 dark:via-slate-900/60 dark:to-orange-950/30 border-amber-500/30 dark:border-amber-500/40'
-              }`}>
+                }`}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <Globe className={`w-5 h-5 ${publishStatus.is_published ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`} />
                       <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Timetable Release & Login Visibility</h3>
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-2xs ${
-                        publishStatus.is_published 
-                          ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40' 
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-2xs ${publishStatus.is_published
+                          ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40'
                           : 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40'
-                      }`}>
-                        {publishStatus.is_published ? <Check className="w-3.5 h-3.5 stroke-[3]"/> : <Lock className="w-3.5 h-3.5 stroke-[3]"/>}
+                        }`}>
+                        {publishStatus.is_published ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Lock className="w-3.5 h-3.5 stroke-[3]" />}
                         {publishStatus.is_published ? 'PUBLISHED & LIVE' : 'DRAFT MODE (Admin Only)'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-700 dark:text-slate-300 font-medium mt-1.5 leading-relaxed">
-                      {publishStatus.is_published 
-                        ? 'Timetables are currently PUBLISHED and visible to all Class & Staff logins.' 
+                      {publishStatus.is_published
+                        ? 'Timetables are currently PUBLISHED and visible to all Class & Staff logins.'
                         : 'Timetable is currently being prepared by Admin. Non-admin logins see a status message until published.'}
                     </p>
                   </div>
@@ -1451,8 +1458,8 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
           <div className="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-md border border-slate-200 dark:border-slate-800 space-y-6 animate-scale-in">
             <div className="flex justify-between items-center">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white uppercase tracking-wide">Register New Resource</h3>
-              <button 
-                onClick={() => setShowAddForm(false)} 
+              <button
+                onClick={() => setShowAddForm(false)}
                 className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-xs font-semibold uppercase"
               >
                 Close
@@ -1902,8 +1909,8 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
                 <Pencil className="w-4 h-4 text-brand-500" />
                 Modify {editModal.tab.toUpperCase()} Record
               </h3>
-              <button 
-                onClick={() => setEditModal({ isOpen: false, tab: '', item: null, form: {} })} 
+              <button
+                onClick={() => setEditModal({ isOpen: false, tab: '', item: null, form: {} })}
                 className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-xs font-semibold uppercase"
               >
                 Close

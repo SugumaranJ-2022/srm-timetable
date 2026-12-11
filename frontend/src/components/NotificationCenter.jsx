@@ -29,10 +29,11 @@ const NotificationCenter = () => {
     title: '',
     message: '',
     severity: 'info',
-    target_role: 'ALL',
+    target_role: 'All',
     category: 'announcement'
   });
   const [broadcasting, setBroadcasting] = useState(false);
+  const [broadcastError, setBroadcastError] = useState('');
 
   const canBroadcast = user && ['Admin', 'SuperAdmin', 'AcademicAdmin', 'HOD'].includes(user.role);
 
@@ -82,6 +83,7 @@ const NotificationCenter = () => {
     e.preventDefault();
     if (!broadcastForm.title || !broadcastForm.message) return;
     setBroadcasting(true);
+    setBroadcastError('');
     try {
       await notificationsApi.broadcast(broadcastForm);
       setShowBroadcastModal(false);
@@ -89,12 +91,13 @@ const NotificationCenter = () => {
         title: '',
         message: '',
         severity: 'info',
-        target_role: 'ALL',
+        target_role: 'All',
         category: 'announcement'
       });
       loadNotifications();
     } catch (err) {
       console.error('Failed to send broadcast:', err);
+      setBroadcastError(err.response?.data?.detail || 'Failed to send broadcast notification.');
     } finally {
       setBroadcasting(false);
     }
@@ -281,6 +284,11 @@ const NotificationCenter = () => {
             </div>
 
             <form onSubmit={handleSendBroadcast} className="space-y-4 mt-4">
+              {broadcastError && (
+                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-semibold">
+                  {broadcastError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Announcement Title
@@ -319,9 +327,9 @@ const NotificationCenter = () => {
                     onChange={(e) => setBroadcastForm({ ...broadcastForm, target_role: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-850 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
-                    <option value="ALL">All University</option>
-                    <option value="STUDENT">Students Only</option>
-                    <option value="STAFF">Faculty / Staff Only</option>
+                    <option value="All">All University</option>
+                    <option value="Student">Students Only</option>
+                    <option value="Staff">Faculty / Staff Only</option>
                     <option value="HOD">Heads of Department</option>
                   </select>
                 </div>

@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { adminApi, timetableApi, versionApi } from '../services/api';
 import TimetableGrid from '../components/TimetableGrid';
-import { 
+import {
   Zap,
   Activity,
-  Save, 
-  HelpCircle, 
-  AlertTriangle, 
+  Save,
+  HelpCircle,
+  AlertTriangle,
   CheckCircle,
   History,
   Wrench,
@@ -134,7 +134,7 @@ const TimetableEditor = () => {
         5: { start: '11:00:00', end: '11:45:00' },
         6: { start: '11:45:00', end: '12:30:00' }
       };
-      
+
       let currentId = 1;
       days.forEach(day => {
         for (let p = 1; p <= 6; p++) {
@@ -286,7 +286,7 @@ const TimetableEditor = () => {
       targetTimeslotId = foundTs?.id;
     }
     if (!targetTimeslotId) return;
-    
+
     // Find subject name & code for UI rendering
     const subObj = subjectsList.find(s => s.id === parseInt(selectedSubId));
     const staffObj = staffList.find(s => s.id === parseInt(selectedStaffId));
@@ -323,7 +323,7 @@ const TimetableEditor = () => {
     setDraftDetails(updated);
     setIsDirty(true);
     setActiveCellEdit(null);
-    
+
     // Trigger validation on local proposed copy
     runDryRunValidation(updated);
   };
@@ -478,7 +478,6 @@ const TimetableEditor = () => {
       {/* Title */}
       <div>
         <h2 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Interactive Timetable Editor</h2>
-        <p className="text-slate-550 dark:text-slate-400 mt-1 text-sm md:text-base">Configure parameters, run CP-SAT algorithms, and drag-and-drop cell blocks manually.</p>
       </div>
 
       {/* Setup Config Panel */}
@@ -539,11 +538,10 @@ const TimetableEditor = () => {
               <button
                 type="button"
                 onClick={() => setSelectedDeptFilter('ALL')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${
-                  selectedDeptFilter === 'ALL'
+                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'ALL'
                     ? 'bg-brand-600 text-white'
                     : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
-                }`}
+                  }`}
                 title="All 22 Sections"
               >
                 All
@@ -551,11 +549,10 @@ const TimetableEditor = () => {
               <button
                 type="button"
                 onClick={() => setSelectedDeptFilter('CA')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${
-                  selectedDeptFilter === 'CA'
+                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CA'
                     ? 'bg-blue-600 text-white'
                     : 'text-blue-600 dark:text-blue-400 hover:bg-blue-500/10'
-                }`}
+                  }`}
                 title="Dept of Computer Applications (16 Secs)"
               >
                 CA (16)
@@ -563,11 +560,10 @@ const TimetableEditor = () => {
               <button
                 type="button"
                 onClick={() => setSelectedDeptFilter('CS')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${
-                  selectedDeptFilter === 'CS'
+                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CS'
                     ? 'bg-cyan-600 text-white'
                     : 'text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/10'
-                }`}
+                  }`}
                 title="Dept of Computer Science (6 Secs)"
               >
                 CS (6)
@@ -769,7 +765,7 @@ const TimetableEditor = () => {
               Manual Edit Slot
             </button>
           </div>
-          
+
           <TimetableGrid
             details={draftDetails}
             timeslots={timeslots}
@@ -1019,13 +1015,12 @@ const TimetableEditor = () => {
                       <tr key={ver.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="p-3 font-bold font-mono text-brand-600">v{ver.version_number}</td>
                         <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${
-                            ver.status === 'PUBLISHED'
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${ver.status === 'PUBLISHED'
                               ? 'bg-green-500/10 text-green-600'
                               : ver.status === 'APPROVED'
-                              ? 'bg-brand-500/10 text-brand-600'
-                              : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}>
+                                ? 'bg-brand-500/10 text-brand-600'
+                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}>
                             {ver.status}
                           </span>
                         </td>
@@ -1214,11 +1209,10 @@ const TimetableEditor = () => {
               </div>
             ) : diagnosticsData ? (
               <div className="space-y-4">
-                <div className={`p-4 rounded-2xl border flex items-center justify-between ${
-                  diagnosticsData.is_feasible
+                <div className={`p-4 rounded-2xl border flex items-center justify-between ${diagnosticsData.is_feasible
                     ? 'bg-green-500/10 text-green-800 dark:text-green-300 border-green-500/20'
                     : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/20'
-                }`}>
+                  }`}>
                   <div className="flex items-center gap-2.5">
                     {diagnosticsData.is_feasible ? (
                       <CheckCircle2 className="w-5 h-5 text-green-600" />
@@ -1244,9 +1238,8 @@ const TimetableEditor = () => {
                           <span className="font-extrabold text-slate-900 dark:text-white">
                             {conf.category?.replace(/_/g, ' ')}
                           </span>
-                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                            conf.severity === 'HIGH' ? 'bg-red-500/10 text-red-600' : 'bg-amber-500/10 text-amber-600'
-                          }`}>
+                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase ${conf.severity === 'HIGH' ? 'bg-red-500/10 text-red-600' : 'bg-amber-500/10 text-amber-600'
+                            }`}>
                             {conf.severity} SEVERITY
                           </span>
                         </div>

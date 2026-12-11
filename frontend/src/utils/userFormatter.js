@@ -7,10 +7,11 @@ export function formatSectionTitle(secName) {
   if (!secName) return 'Class';
   const trimmed = secName.trim();
   
-  // If section ends with single letter section code e.g. "MCA C" or "MCA (Gen AI) A" or "M.Sc. B"
-  const match = trimmed.match(/^(.*)\s+([A-E])$/i);
+  // If section ends with single letter section code e.g. "MCA C", "MCA CA – D", "MCA (Gen AI) A"
+  const match = trimmed.match(/^(.*?)\s*(?:[-–—]\s*)?([A-Z])$/i);
   if (match) {
-    return `Class - ${match[1]} - ${match[2].toUpperCase()}`;
+    const base = match[1].replace(/[-–—\s]+$/, '').trim();
+    return `Class - ${base} - ${match[2].toUpperCase()}`;
   }
   return `Class - ${trimmed}`;
 }

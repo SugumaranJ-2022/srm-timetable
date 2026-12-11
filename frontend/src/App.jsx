@@ -12,7 +12,9 @@ import LiveTracker from './modules/LiveTracker';
 import SubstitutionManager from './modules/SubstitutionManager';
 import CampusFloorMap from './modules/CampusFloorMap';
 import AcademicHierarchy from './modules/AcademicHierarchy';
+import AIAssistantWidget from './components/AIAssistantWidget';
 import NotificationCenter from './components/NotificationCenter';
+import { getUserDisplayName } from './utils/userFormatter';
 import { timetableApi, authApi } from './services/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -36,7 +38,8 @@ import {
   RefreshCw,
   AlertTriangle,
   Fingerprint,
-  ScanFace
+  ScanFace,
+  LogOut
 } from 'lucide-react';
 import FaceLockModal from './components/FaceLockModal';
 
@@ -164,7 +167,7 @@ const parseHash = () => {
 };
 
 const AppContent = () => {
-  const { user, role, profile, loading, login, loginWithToken, verifyMfa } = useAuth();
+  const { user, role, profile, loading, login, loginWithToken, verifyMfa, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const [activeTab, setActiveTabState] = useState(() => parseHash().mainTab);
@@ -1583,9 +1586,17 @@ const AppContent = () => {
           <NotificationCenter />
           <button
             onClick={toggleTheme}
+            title="Toggle Theme"
             className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/50 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-yellow-400 border border-slate-200 dark:border-slate-800/40 transition-all"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4 text-brand-500" />}
+          </button>
+          <button
+            onClick={logout}
+            title="Log Out"
+            className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/20 transition-all"
+          >
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -1599,10 +1610,46 @@ const AppContent = () => {
       />
 
       {/* Main content pane */}
-      <main className="flex-1 p-4 md:p-8 overflow-y-auto max-h-[calc(100vh-64px)] lg:max-h-screen relative">
-        {/* Desktop Top Utility Bar */}
-        <div className="hidden lg:flex items-center justify-end gap-3 mb-2 print:hidden">
+      <main className="flex-1 p-4 md:p-6 overflow-y-auto max-h-[calc(100vh-64px)] lg:max-h-screen relative">
+        {/* Desktop Top Utility Navbar */}
+        <div className="hidden lg:flex items-center justify-end gap-2.5 mb-3 print:hidden">
           <NotificationCenter />
+
+          <button
+            onClick={toggleTheme}
+            title="Toggle Theme"
+            className="relative w-12 h-7 rounded-full bg-slate-200/80 dark:bg-slate-900 p-1 transition-colors duration-300 border border-slate-300 dark:border-slate-800 focus:outline-none flex items-center"
+          >
+            <div
+              className={`absolute w-5 h-5 rounded-full bg-brand-500 dark:bg-yellow-400 shadow-sm transform transition-transform duration-300 flex items-center justify-center ${
+                theme === 'dark' ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            >
+              {theme === 'dark' ? <Moon className="w-3 h-3 text-slate-950" /> : <Sun className="w-3 h-3 text-white" />}
+            </div>
+            <div className="w-full flex justify-between px-1 text-slate-400 dark:text-slate-600 pointer-events-none">
+              <Sun className="w-3 h-3" />
+              <Moon className="w-3 h-3" />
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80 shadow-sm">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-brand-600 to-brand-500 flex items-center justify-center text-white font-extrabold text-[11px] shrink-0 uppercase">
+              {user.role === 'Student' ? 'ST' : user.role === 'Staff' ? 'SF' : user.role === 'HOD' ? 'HD' : user.role === 'ExamCoordinator' ? 'EC' : 'AD'}
+            </div>
+            <div className="leading-tight pr-1">
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-100 max-w-[160px] truncate">{getUserDisplayName(user, profile)}</p>
+              <p className="text-[10px] font-black uppercase tracking-wider text-brand-500 dark:text-brand-400">{user.role}</p>
+            </div>
+          </div>
+
+          <button
+            onClick={logout}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-600 dark:text-red-400 transition-all text-sm font-bold"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Log Out</span>
+          </button>
         </div>
 
         <AnimatePresence mode="wait">
@@ -1618,6 +1665,7 @@ const AppContent = () => {
           </motion.div>
         </AnimatePresence>
       </main>
+      <AIAssistantWidget />
     </div>
   );
 };

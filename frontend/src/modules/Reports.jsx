@@ -7,14 +7,14 @@ import { renderGroupedSectionOptions, categorizeSection } from '../utils/section
 
 const Reports = () => {
   const { user, profile } = useAuth();
-  
+
   const [sections, setSections] = useState([]);
   const [staff, setStaff] = useState([]);
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('ALL'); // 'ALL' | 'CA' | 'CS'
-  
+
   const [targetType, setTargetType] = useState('section'); // section or staff
   const [selectedId, setSelectedId] = useState('');
-  
+
   const [scheduleData, setScheduleData] = useState([]);
   const [timeslots, setTimeslots] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -84,7 +84,7 @@ const Reports = () => {
         5: { start: '11:00:00', end: '11:45:00' },
         6: { start: '11:45:00', end: '12:30:00' }
       };
-      
+
       let currentId = 1;
       days.forEach(day => {
         for (let p = 1; p <= 6; p++) {
@@ -118,7 +118,7 @@ const Reports = () => {
   // Export to CSV spreadsheet
   const handleExportCSV = () => {
     if (scheduleData.length === 0) return;
-    
+
     // Construct CSV header
     const headers = ['Day', 'Period', 'Subject Code', 'Subject Name', 'Faculty Member', 'Room Location'];
     const rows = [];
@@ -138,14 +138,14 @@ const Reports = () => {
       }
     });
 
-    const csvContent = "data:text/csv;charset=utf-8," 
+    const csvContent = "data:text/csv;charset=utf-8,"
       + [headers.join(','), ...rows.map(e => e.map(val => `"${val}"`).join(','))].join('\n');
-    
+
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    const name = targetType === 'section' 
-      ? sections.find(s => s.id === parseInt(selectedId))?.name 
+    const name = targetType === 'section'
+      ? sections.find(s => s.id === parseInt(selectedId))?.name
       : staff.find(s => s.id === parseInt(selectedId))?.name || profile?.staff?.name || 'staff';
     link.setAttribute("download", `timetable_${name.toLowerCase().replace(' ', '_')}.csv`);
     document.body.appendChild(link);
@@ -193,7 +193,7 @@ const Reports = () => {
             {user?.role === 'Staff' ? 'Export your schedule or save it as a print-ready PDF.' : 'Export high-fidelity spreadsheets and print-ready PDF matrices.'}
           </p>
         </div>
-        
+
         <div className="flex flex-wrap sm:flex-nowrap gap-2.5 w-full md:w-auto">
           {scheduleData.length > 0 && (
             <>
@@ -226,7 +226,7 @@ const Reports = () => {
               Master Excel (All Sections)
             </button>
           )}
-          
+
           {scheduleData.length > 0 && (
             <button
               onClick={handlePrint}
@@ -247,17 +247,15 @@ const Reports = () => {
             <div className="flex gap-2">
               <button
                 onClick={() => { setTargetType('section'); setSelectedId(''); setScheduleData([]); }}
-                className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${
-                  targetType === 'section' ? 'bg-brand-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${targetType === 'section' ? 'bg-brand-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
               >
                 Section Roster
               </button>
               <button
                 onClick={() => { setTargetType('staff'); setSelectedId(''); setScheduleData([]); }}
-                className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${
-                  targetType === 'staff' ? 'bg-brand-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${targetType === 'staff' ? 'bg-brand-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
               >
                 Faculty Roster
               </button>
@@ -279,33 +277,30 @@ const Reports = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedDeptFilter('ALL')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
-                      selectedDeptFilter === 'ALL'
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'ALL'
                         ? 'bg-brand-600 text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
+                      }`}
                   >
                     All ({sections.length || 22})
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedDeptFilter('CA')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
-                      selectedDeptFilter === 'CA'
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CA'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-blue-700 dark:text-blue-400 hover:bg-blue-500/10'
-                    }`}
+                      }`}
                   >
                     Computer Applications (16)
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedDeptFilter('CS')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
-                      selectedDeptFilter === 'CS'
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CS'
                         ? 'bg-cyan-600 text-white shadow-xs'
                         : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10'
-                    }`}
+                      }`}
                   >
                     Computer Science (6)
                   </button>
@@ -346,8 +341,8 @@ const Reports = () => {
               <h1 className="text-2xl font-black uppercase text-center">Smart Timetable Management ERP</h1>
               <p className="text-xs text-center text-slate-600 mt-1">
                 Generated Roster Report | Target: {
-                  targetType === 'section' 
-                    ? sections.find(s => s.id === parseInt(selectedId))?.name 
+                  targetType === 'section'
+                    ? sections.find(s => s.id === parseInt(selectedId))?.name
                     : staff.find(s => s.id === parseInt(selectedId))?.name || profile?.staff?.name || 'Self'
                 }
               </p>

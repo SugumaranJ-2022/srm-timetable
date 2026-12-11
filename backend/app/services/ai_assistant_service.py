@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.models import (
     AIAssistantConversation, AIAssistantMessage, User, Staff, Student,
     Section, Subject, Classroom, TimeSlot, Timetable, TimetableDetail,
-    SectionSubject, staff_subject_association
+    SectionSubject, AcademicCalendarEvent, staff_subject_association
 )
 from backend.app.core.day_order import get_day_order_info
 from backend.app.services.scheduling_service import explain_timetable_conflicts
@@ -61,14 +61,16 @@ async def process_ai_assistant_query(
 
     today_dt = date.today()
     today_str = today_dt.strftime("%Y-%m-%d")
-    do_info = get_day_order_info(today_str)
+    cal_res = await db.execute(select(AcademicCalendarEvent).where(AcademicCalendarEvent.type == "holiday"))
+    db_holidays = [ev.date for ev in cal_res.scalars().all()]
+    do_info = get_day_order_info(today_str, db_holidays)
     current_day_name = do_info.get("timetable_day") or "Monday"
 
     # Scan for next upcoming class day if today is a holiday / weekend
     next_class_day_info = None
     curr_scan = today_dt + timedelta(days=1)
     for _ in range(14):
-        cand = get_day_order_info(curr_scan.strftime("%Y-%m-%d"))
+        cand = get_day_order_info(curr_scan.strftime("%Y-%m-%d"), db_holidays)
         if cand.get("is_class_day") and cand.get("day_order"):
             next_class_day_info = cand
             break
@@ -81,6 +83,7 @@ async def process_ai_assistant_query(
         "do iii" in q_lower or "do-iii" in q_lower or "do iv" in q_lower or "do-iv" in q_lower or
         "do v" in q_lower or "do-v" in q_lower or
         "what day is today" in q_lower or "which day order" in q_lower or "order of today" in q_lower or
+        "day order follow" in q_lower or
         ("today" in q_lower and ("order" in q_lower or "timetable" in q_lower or "day" in q_lower)) or
         ("what is" in q_lower and "day" in q_lower and ("order" in q_lower or "timetable" in q_lower))
     )
@@ -107,7 +110,7 @@ async def process_ai_assistant_query(
                 f"📅 **Today's Academic Schedule ({day_of_week}, {today_str})**:\n"
                 f"- **Current Day Order**: **Day Order {do_val}** (`DO-{do_val}`)\n"
                 f"- **Timetable Day**: **{current_day_name}** schedule\n"
-                f"- **Academic Sessions**: Periods 1 to 6 (08:30 AM – 03:45 PM with institutional break between Periods 3 and 4)\n\n"
+                f"- **Academic Sessions**: Periods 1 to 6 (08:15 AM – 12:30 PM with institutional break 10:30 AM – 11:00 AM)\n\n"
                 f"{mapping_table}"
             )
         else:
@@ -133,16 +136,29 @@ async def process_ai_assistant_query(
                 f"{mapping_table}"
             )
 
-    # Intent 2: Next Class / Current Schedule
-    elif "next class" in q_lower or "current class" in q_lower or "my schedule" in q_lower or "my class" in q_lower:
+    # Intent 2: Next Class / Next Period / Current Schedule
+    elif (
+        "next class" in q_lower or "current class" in q_lower or
+        "next period" in q_lower or "current period" in q_lower or "which period" in q_lower or
+        "next lecture" in q_lower or "current lecture" in q_lower or
+        "my schedule" in q_lower or "my class" in q_lower or "my timetable" in q_lower or
+        "today schedule" in q_lower or "today's period" in q_lower or "today period" in q_lower
+    ):
         tool_executed = "get_next_class"
-        if user.role == "Student":
+        now_time = datetime.now().time()
+
+        if do_info.get("is_holiday") or not do_info.get("day_order"):
+            reason = "Weekend" if do_info.get("is_weekend") else "Official Academic Holiday"
+            nxt_text = ""
+            if next_class_day_info:
+                nxt_text = f" The next instructional day is **{next_class_day_info['day_of_week_name']}, {next_class_day_info['date_str']}** (**Day Order {next_class_day_info['day_order']}** / {next_class_day_info['timetable_day']} schedule)."
+            response_content = f"📅 Today ({today_str}) is a **{reason}**, so there are no periods scheduled today.{nxt_text}"
+        elif user.role == "Student":
             stud_res = await db.execute(
                 select(Student).where(Student.user_id == user.id).options(selectinload(Student.section))
             )
             student = stud_res.scalar_one_or_none()
             if student and student.section_id:
-                # Find current day timetable entries
                 stmt = (
                     select(TimetableDetail)
                     .join(Timetable, TimetableDetail.timetable_id == Timetable.id)
@@ -157,7 +173,18 @@ async def process_ai_assistant_query(
                 )
                 details = (await db.execute(stmt)).scalars().all()
                 if details:
-                    lines = [f"Here is your upcoming class lineup for Section **{student.section.name}** today ({current_day_name}, DO-{do_info.get('day_order', 'I')}):"]
+                    current_d = next((d for d in details if d.timeslot.start_time <= now_time <= d.timeslot.end_time), None)
+                    next_d = next((d for d in details if d.timeslot.start_time > now_time), None)
+                    lines = [f"📅 **{student.section.name}** — Today's Schedule ({current_day_name}, **DO-{do_info.get('day_order', 'I')}**):"]
+                    if current_d:
+                        ts = current_d.timeslot
+                        lines.append(f"▶️ **Current Period (Period {ts.period_number}, {ts.start_time.strftime('%H:%M')} - {ts.end_time.strftime('%H:%M')})**: **{current_d.subject.name}** ({current_d.subject.code}) with *{current_d.staff.name}* in Room *{current_d.classroom.room_number if current_d.classroom else 'Online'}*")
+                    if next_d:
+                        ts = next_d.timeslot
+                        lines.append(f"⏭️ **Next Period (Period {ts.period_number}, {ts.start_time.strftime('%H:%M')} - {ts.end_time.strftime('%H:%M')})**: **{next_d.subject.name}** ({next_d.subject.code}) with *{next_d.staff.name}* in Room *{next_d.classroom.room_number if next_d.classroom else 'Online'}*")
+                    elif not current_d:
+                        lines.append("✅ All scheduled periods for today have concluded.")
+                    lines.append("\n**Full Day Lineup:**")
                     for d in details:
                         ts = d.timeslot
                         lines.append(f"- **Period {ts.period_number}** ({ts.start_time.strftime('%H:%M')} - {ts.end_time.strftime('%H:%M')}): **{d.subject.name}** ({d.subject.code}) by *{d.staff.name}* in Room *{d.classroom.room_number if d.classroom else 'Online'}*")
@@ -184,18 +211,50 @@ async def process_ai_assistant_query(
                 )
                 details = (await db.execute(stmt)).scalars().all()
                 if details:
-                    lines = [f"Good day **{staff.name}**! Here are your scheduled lectures for today ({current_day_name}):"]
+                    current_d = next((d for d in details if d.timeslot.start_time <= now_time <= d.timeslot.end_time), None)
+                    next_d = next((d for d in details if d.timeslot.start_time > now_time), None)
+                    lines = [f"Good day **{staff.name}**! Today is **{current_day_name}** (**DO-{do_info.get('day_order', 'I')}**):"]
+                    if current_d:
+                        ts = current_d.timeslot
+                        sec = current_d.timetable.section if current_d.timetable else None
+                        lines.append(f"▶️ **Current Period (Period {ts.period_number}, {ts.start_time.strftime('%H:%M')} - {ts.end_time.strftime('%H:%M')})**: **{sec.name if sec else 'Section'}** — *{current_d.subject.name}* in Room *{current_d.classroom.room_number if current_d.classroom else 'Online'}*")
+                    if next_d:
+                        ts = next_d.timeslot
+                        sec = next_d.timetable.section if next_d.timetable else None
+                        lines.append(f"⏭️ **Next Period (Period {ts.period_number}, {ts.start_time.strftime('%H:%M')} - {ts.end_time.strftime('%H:%M')})**: **{sec.name if sec else 'Section'}** — *{next_d.subject.name}* in Room *{next_d.classroom.room_number if next_d.classroom else 'Online'}*")
+                    elif not current_d:
+                        lines.append("✅ All your scheduled lectures for today have concluded.")
+                    lines.append("\n**Your Today Lineup:**")
                     for d in details:
                         ts = d.timeslot
                         sec = d.timetable.section if d.timetable else None
                         lines.append(f"- **Period {ts.period_number}** ({ts.start_time.strftime('%H:%M')} - {ts.end_time.strftime('%H:%M')}): **{sec.name if sec else 'Section'}** — *{d.subject.name}* in Room *{d.classroom.room_number if d.classroom else 'Online'}*")
                     response_content = "\n".join(lines)
                 else:
-                    response_content = f"You have **no lectures scheduled** today on {current_day_name}. You have free periods available for research and office hours."
+                    response_content = f"You have **no lectures scheduled** today on {current_day_name} (**DO-{do_info.get('day_order', 'I')}**). You have free periods available for research and office hours."
             else:
                 response_content = "Staff profile not linked to this login account."
         else:
-            response_content = "As Administrator, you can view section and faculty schedules directly in the **Timetable Editor** or **Reports** tabs."
+            ts_res = await db.execute(
+                select(TimeSlot).where(TimeSlot.day_of_week == current_day_name).order_by(TimeSlot.period_number)
+            )
+            day_slots = ts_res.scalars().all()
+            current_ts = next((t for t in day_slots if t.start_time <= now_time <= t.end_time), None)
+            next_ts = next((t for t in day_slots if t.start_time > now_time and t.slot_type != "Break"), None)
+            lines = [f"📅 **Today's Institutional Bell Schedule ({current_day_name}, DO-{do_info.get('day_order', 'I')})**:"]
+            if current_ts:
+                lines.append(f"▶️ **Current Slot**: **Period {current_ts.period_number}** ({current_ts.slot_type}, {current_ts.start_time.strftime('%H:%M')} - {current_ts.end_time.strftime('%H:%M')})")
+            if next_ts:
+                active_cnt = (await db.execute(
+                    select(TimetableDetail)
+                    .join(Timetable, TimetableDetail.timetable_id == Timetable.id)
+                    .where(Timetable.is_active == True, TimetableDetail.timeslot_id == next_ts.id)
+                )).scalars().all()
+                lines.append(f"⏭️ **Next Regular Period**: **Period {next_ts.period_number}** ({next_ts.start_time.strftime('%H:%M')} - {next_ts.end_time.strftime('%H:%M')}) — **{len(active_cnt)} section(s)** scheduled.")
+            elif not current_ts:
+                lines.append("✅ All academic periods for today have concluded.")
+            lines.append("\nAs Administrator, you can view individual section or faculty schedules in **Timetable Editor** or **Live Campus Map**.")
+            response_content = "\n".join(lines)
 
     # Intent 3: Available / Free Classrooms
     elif (("classroom" in q_lower or "room" in q_lower) and ("available" in q_lower or "free" in q_lower or "empty" in q_lower or "vacant" in q_lower)):
@@ -224,8 +283,11 @@ async def process_ai_assistant_query(
         if vacant_rooms:
             def fmt_fl(fl):
                 return "Ground Floor" if fl == 0 else f"{fl}{'st' if fl == 1 else 'nd' if fl == 2 else 'rd' if fl == 3 else 'th'} Floor"
-            rooms_str = ", ".join([f"**{r.room_number}** ({r.building.replace('block', 'Block') if r.building else 'FSH Block'} · {fmt_fl(r.floor)} · Cap: {r.capacity})" for r in vacant_rooms])
-            response_content = f"Currently on **{current_day_name}**, the following **{len(vacant_rooms)} classrooms** are vacant and available for study or bookings:\n\n{rooms_str}."
+            lines = [f"📌 **Available Classrooms on {current_day_name} ({len(vacant_rooms)} vacant):**"]
+            for r in vacant_rooms:
+                bldg = r.building.replace('block', 'Block') if r.building else 'FSH Block'
+                lines.append(f"- **Room {r.room_number}** — {bldg} · {fmt_fl(r.floor)} · Capacity: {r.capacity}")
+            response_content = "\n".join(lines)
         else:
             response_content = f"All standard classrooms are occupied during current scheduled periods on {current_day_name}."
 
@@ -252,8 +314,10 @@ async def process_ai_assistant_query(
         )
         free_staff = free_staff_res.scalars().all()
         if free_staff:
-            staff_str = ", ".join([f"**{s.name}**" for s in free_staff])
-            response_content = f"The following faculty members have no scheduled lectures on **{current_day_name} Period 1** and are available:\n\n{staff_str}."
+            lines = [f"📌 **Free Faculty Members on {current_day_name} (Period 1):**"]
+            for s in free_staff:
+                lines.append(f"- **{s.name}**")
+            response_content = "\n".join(lines)
         else:
             response_content = f"All active faculty are engaged in teaching lectures on {current_day_name}."
 
@@ -263,7 +327,7 @@ async def process_ai_assistant_query(
         if user.role in ["Admin", "SuperAdmin", "AcademicAdmin", "HOD"]:
             diagnostics = await explain_timetable_conflicts(db, semester=1)
             if diagnostics:
-                lines = [f"I analyzed the scheduling constraints and detected **{len(diagnostics)} potential bottlenecks**:"]
+                lines = [f"⚠️ **Timetable Conflict & Room Diagnostics ({len(diagnostics)} bottlenecks detected):**"]
                 for idx, d in enumerate(diagnostics[:3], 1):
                     lines.append(f"\n**{idx}. [{d['severity']}] {d['category']}**:")
                     lines.append(f"- *Issue*: {d['explanation']}")
@@ -271,9 +335,9 @@ async def process_ai_assistant_query(
                         lines.append(f"- *Recommended Action*: {d['suggested_actions'][0]}")
                 response_content = "\n".join(lines)
             else:
-                response_content = "All hard constraints are satisfied! No faculty overlaps, homeroom mismatches, or room contention detected."
+                response_content = "✅ **Timetable & Room Status:**\n- All hard constraints are satisfied.\n- No faculty overlaps, homeroom mismatches, or room shortages detected."
         else:
-            response_content = "Detailed conflict diagnostics and solver infeasibility analysis are restricted to Administrators and HODs."
+            response_content = "📌 **Timetable Conflict Diagnostics:**\n- Detailed conflict and solver diagnostics are restricted to **Administrators** and **HODs**."
 
     # Intent 6: Faculty Workload Summary
     elif "workload" in q_lower or "highest workload" in q_lower or "teaching hours" in q_lower:
@@ -290,7 +354,7 @@ async def process_ai_assistant_query(
 
         sorted_loads = sorted(load_map.items(), key=lambda x: x[1], reverse=True)[:5]
         if sorted_loads:
-            lines = ["Here are the top faculty members by weekly scheduled teaching load:"]
+            lines = ["📌 **Faculty Workload Distribution (Top 5):**"]
             for name, hrs in sorted_loads:
                 lines.append(f"- **{name}**: **{hrs}** weekly periods")
             response_content = "\n".join(lines)
@@ -321,14 +385,13 @@ async def process_ai_assistant_query(
     else:
         tool_executed = "general_knowledge"
         response_content = (
-            f"Hello! I am your **SRM AI Academic Assistant**. You can ask me:\n"
-            f"- *'What is today's Day Order?'*\n"
-            f"- *'What is my next class?'*\n"
-            f"- *'Which classrooms are available?'*\n"
-            f"- *'Which faculty are free now?'*\n"
-            f"- *'Why did timetable generation fail?'*\n"
-            f"- *'Which faculty have the highest workload?'*\n"
-            f"- *'Check my attendance summary.'*"
+            f"📅 **SRM AI Academic Assistant — Available Questions:**\n"
+            f"- **Today which day order follows?**\n"
+            f"- **What is the next period?**\n"
+            f"- **Which classrooms are available right now?**\n"
+            f"- **Show free faculty members right now**\n"
+            f"- **Are there any timetable conflicts or room shortages?**\n"
+            f"- **Summarize faculty workload distribution**"
         )
 
     # Record Assistant Message

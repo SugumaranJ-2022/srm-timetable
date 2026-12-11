@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime
+from sqlalchemy import func
 from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -109,8 +110,9 @@ async def create_broadcast_notification(
 ):
     """Dispatches a notification to all targeted university users (Admin only)."""
     query = select(User).where(User.is_active == True)
-    if req.target_role and req.target_role != "All":
-        query = query.where(User.role == req.target_role)
+    role_filter = (req.target_role or "All").strip()
+    if role_filter and role_filter.lower() != "all":
+        query = query.where(func.lower(User.role) == role_filter.lower())
 
     users_res = await db.execute(query)
     target_users = users_res.scalars().all()

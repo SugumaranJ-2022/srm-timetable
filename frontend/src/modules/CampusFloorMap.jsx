@@ -119,9 +119,6 @@ const CampusFloorMap = () => {
                   Live Sensor Feed
                 </span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Real-time architectural occupancy, active lectures, room availability, and live countdowns.
-              </p>
             </div>
           </div>
         </div>
@@ -196,23 +193,21 @@ const CampusFloorMap = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider mr-1 shrink-0">Block:</span>
             {availableBlocks.map(block => {
-              const count = block === 'ALL' 
-                ? allRooms.length 
+              const count = block === 'ALL'
+                ? allRooms.length
                 : allRooms.filter(r => r.building === block).length;
               return (
                 <button
                   key={block}
                   onClick={() => setSelectedBlock(block)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    selectedBlock === block
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${selectedBlock === block
                       ? 'bg-brand-600 text-white shadow-md shadow-brand-500/20'
                       : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+                    }`}
                 >
                   <span>{block === 'ALL' ? 'All Blocks' : block}</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                    selectedBlock === block ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
-                  }`}>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${selectedBlock === block ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                    }`}>
                     {count}
                   </span>
                 </button>
@@ -231,16 +226,14 @@ const CampusFloorMap = () => {
                 <button
                   key={fl}
                   onClick={() => setSelectedFloor(fl)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    selectedFloor === fl
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${selectedFloor === fl
                       ? 'bg-brand-600 text-white shadow-md shadow-brand-500/20'
                       : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+                    }`}
                 >
                   <span>{fl === 'ALL' ? 'All Floors' : fl}</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                    selectedFloor === fl ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
-                  }`}>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${selectedFloor === fl ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                    }`}>
                     {count}
                   </span>
                 </button>
@@ -265,32 +258,29 @@ const CampusFloorMap = () => {
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
             <button
               onClick={() => setStatusFilter('ALL')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold uppercase ${
-                statusFilter === 'ALL'
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold uppercase ${statusFilter === 'ALL'
                   ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-              }`}
+                }`}
             >
               All Status
             </button>
             <button
               onClick={() => setStatusFilter('VACANT')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-1.5 ${
-                statusFilter === 'VACANT'
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-1.5 ${statusFilter === 'VACANT'
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-              }`}
+                }`}
             >
               <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
               Free Only
             </button>
             <button
               onClick={() => setStatusFilter('OCCUPIED')}
-              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-1.5 ${
-                statusFilter === 'OCCUPIED'
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-1.5 ${statusFilter === 'OCCUPIED'
                   ? 'bg-red-600 text-white shadow-sm'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-              }`}
+                }`}
             >
               <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
               In Session
@@ -308,25 +298,23 @@ const CampusFloorMap = () => {
           return (
             <div
               key={room.id}
-              className={`p-5 rounded-3xl border transition-all duration-300 relative overflow-hidden group shadow-sm hover:shadow-md ${
-                isOccupied
+              className={`p-5 rounded-3xl border transition-all duration-300 relative overflow-hidden group shadow-sm hover:shadow-md ${isOccupied
                   ? isLab
                     ? 'bg-gradient-to-br from-white to-purple-500/10 dark:from-slate-900/40 dark:to-purple-950/30 border-purple-500/30'
                     : 'bg-gradient-to-br from-white to-red-500/10 dark:from-slate-900/40 dark:to-red-950/30 border-red-500/30'
                   : 'bg-gradient-to-br from-white to-emerald-500/5 dark:from-slate-900/40 dark:to-emerald-950/20 border-emerald-500/25 hover:border-emerald-500/50'
-              }`}
+                }`}
             >
               {/* Header: Room Name & Status Beacon */}
               <div className="flex items-start justify-between mb-3 gap-2">
                 <div className="flex items-center gap-2.5">
                   <div
-                    className={`p-2 rounded-xl text-xs font-black uppercase shrink-0 ${
-                      isOccupied
+                    className={`p-2 rounded-xl text-xs font-black uppercase shrink-0 ${isOccupied
                         ? isLab
                           ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300'
                           : 'bg-red-500/20 text-red-700 dark:text-red-300'
                         : 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                    }`}
+                      }`}
                   >
                     {isLab ? <Monitor className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
                   </div>
@@ -336,11 +324,10 @@ const CampusFloorMap = () => {
                         {room.name}
                       </h3>
                       <span
-                        className={`text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded-md ${
-                          isLab
+                        className={`text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded-md ${isLab
                             ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/20'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
-                        }`}
+                          }`}
                       >
                         {room.room_type || (isLab ? 'Computer Lab' : 'Lecture Hall')}
                       </span>
@@ -356,18 +343,16 @@ const CampusFloorMap = () => {
                 </div>
 
                 <span
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-2xs ${
-                    isOccupied
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-2xs ${isOccupied
                       ? isLab
                         ? 'bg-purple-500/20 text-purple-800 dark:text-purple-300 border border-purple-500/30'
                         : 'bg-red-500/20 text-red-800 dark:text-red-300 border border-red-500/30'
                       : 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30'
-                  }`}
+                    }`}
                 >
                   <span
-                    className={`h-2 w-2 rounded-full inline-block ${
-                      isOccupied ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'
-                    }`}
+                    className={`h-2 w-2 rounded-full inline-block ${isOccupied ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'
+                      }`}
                   />
                   {isOccupied ? (isLab ? 'LAB ACTIVE' : 'IN SESSION') : 'VACANT'}
                 </span>

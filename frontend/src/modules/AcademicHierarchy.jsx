@@ -133,9 +133,6 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               {faculty?.name || "Faculty of Science and Humanities"} ({faculty?.code || "FSH"})
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
-              Multi-department academic structure with 2 departments, 6 programs, and 22 sections. Powered by Google OR-Tools CP-SAT conflict-free scheduling engine.
-            </p>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -251,11 +248,10 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
                     {isDeptExpanded ? <ChevronDown className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
                   </button>
 
-                  <div className={`p-2.5 rounded-xl ${
-                    isCS 
-                      ? 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20' 
-                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                  }`}>
+                  <div className={`p-2.5 rounded-xl ${isCS
+                    ? 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20'
+                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                    }`}>
                     <Layers className="w-5 h-5" />
                   </div>
 

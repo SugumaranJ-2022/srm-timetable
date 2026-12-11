@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { aiAssistantApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Bot, 
-  Send, 
-  X, 
-  Cpu, 
-  MessageSquare, 
-  ChevronDown, 
-  RefreshCw, 
-  User, 
+import {
+  Bot,
+  Send,
+  X,
   Cpu,
+  MessageSquare,
+  ChevronDown,
+  RefreshCw,
+  User,
   CheckCircle2,
   Clock,
   HelpCircle,
@@ -19,33 +18,92 @@ import {
 } from 'lucide-react';
 
 const SUGGESTED_PROMPTS = [
-  "What is today's Day Order and timetable day?",
+  "Today which day order follows?",
+  "What is the next period?",
   "Which classrooms are available right now?",
   "Show free faculty members right now",
   "Are there any timetable conflicts or room shortages?",
-  "Show academic hierarchy and section counts",
   "Summarize faculty workload distribution"
 ];
 
-const renderFormattedMessage = (text) => {
+const renderInlineParts = (text) => {
+  const parts = text.split(/(\*\*.*?\*\*|`.*?`|\*.*?\*)/g);
+  return parts.map((part, pIdx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={pIdx} className="font-bold text-slate-900 dark:text-white">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={pIdx} className="bg-brand-50 dark:bg-slate-900 px-1.5 py-0.5 rounded font-mono text-[11px] text-brand-700 dark:text-brand-300">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return <em key={pIdx} className="italic text-slate-600 dark:text-slate-300">{part.slice(1, -1)}</em>;
+    }
+    return <span key={pIdx}>{part}</span>;
+  });
+};
+
+const renderFormattedMessage = (text, isUser = false) => {
   if (!text) return null;
+  if (isUser) {
+    return <div className="leading-relaxed whitespace-pre-wrap">{text}</div>;
+  }
+
   const lines = text.split('\n');
   return lines.map((line, lIdx) => {
-    const parts = line.split(/(\*\*.*?\*\*|`.*?`|\*.*?\*)/g);
+    const trimmed = line.trim();
+    if (trimmed === '') {
+      return <div key={lIdx} className="h-2" />;
+    }
+
+    // Bullet points (- ... or • ...)
+    if (trimmed.startsWith('- ') || trimmed.startsWith('• ')) {
+      const content = trimmed.slice(2);
+      return (
+        <div key={lIdx} className="flex items-start gap-2 pl-1.5 py-0.5 leading-relaxed">
+          <span className="w-1.5 h-1.5 rounded-full bg-brand-500 dark:bg-brand-400 mt-2 shrink-0" />
+          <div className="flex-1 text-slate-700 dark:text-slate-200">{renderInlineParts(content)}</div>
+        </div>
+      );
+    }
+
+    // Highlighted headings / callout lines
+    if (trimmed.startsWith('📅') || trimmed.startsWith('▶️')) {
+      return (
+        <div key={lIdx} className="mt-1 mb-1 px-2.5 py-1.5 rounded-xl bg-brand-500/10 dark:bg-brand-500/15 border-l-3 border-brand-500 text-brand-800 dark:text-brand-200 font-semibold text-xs md:text-[13px]">
+          {renderInlineParts(trimmed)}
+        </div>
+      );
+    }
+
+    if (trimmed.startsWith('⏭️') || trimmed.startsWith('✅')) {
+      return (
+        <div key={lIdx} className="mt-1 mb-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/15 border-l-3 border-emerald-500 text-emerald-800 dark:text-emerald-200 font-semibold text-xs md:text-[13px]">
+          {renderInlineParts(trimmed)}
+        </div>
+      );
+    }
+
+    if (trimmed.startsWith('📌') || trimmed.startsWith('⚠️')) {
+      return (
+        <div key={lIdx} className="mt-1.5 mb-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 dark:bg-amber-500/15 border-l-3 border-amber-500 text-amber-800 dark:text-amber-200 font-semibold text-xs md:text-[13px]">
+          {renderInlineParts(trimmed)}
+        </div>
+      );
+    }
+
+    // Subheadings like "**Full Day Lineup:**" or "**1. [HIGH] ...**:"
+    if ((trimmed.startsWith('**') && (trimmed.endsWith(':') || trimmed.endsWith(':**'))) || trimmed.startsWith('### ')) {
+      const cleanHeading = trimmed.startsWith('### ') ? trimmed.slice(4) : trimmed;
+      return (
+        <div key={lIdx} className="mt-2 mb-1 text-xs font-extrabold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+          {renderInlineParts(cleanHeading)}
+        </div>
+      );
+    }
+
     return (
-      <div key={lIdx} className={line.trim() === '' ? 'h-2' : 'leading-relaxed'}>
-        {parts.map((part, pIdx) => {
-          if (part.startsWith('**') && part.endsWith('**')) {
-            return <strong key={pIdx} className="font-bold">{part.slice(2, -2)}</strong>;
-          }
-          if (part.startsWith('`') && part.endsWith('`')) {
-            return <code key={pIdx} className="bg-slate-100 dark:bg-slate-900 px-1 py-0.5 rounded font-mono text-[11px] text-brand-600 dark:text-brand-400">{part.slice(1, -1)}</code>;
-          }
-          if (part.startsWith('*') && part.endsWith('*')) {
-            return <em key={pIdx} className="italic">{part.slice(1, -1)}</em>;
-          }
-          return <span key={pIdx}>{part}</span>;
-        })}
+      <div key={lIdx} className="leading-relaxed text-slate-700 dark:text-slate-200">
+        {renderInlineParts(trimmed)}
       </div>
     );
   });
@@ -59,7 +117,7 @@ const AIAssistantWidget = () => {
     {
       id: 'welcome',
       sender_role: 'assistant',
-      message: `Hello ${user?.name || user?.email?.split('@')[0] || 'there'}! I am your SRM AI Academic Scheduling Assistant. How can I assist you with Day Orders, timetables, classroom availability, faculty workload, or schedule generation today?`,
+      message: `📅 **Hello ${user?.name || user?.email?.split('@')[0] || 'there'}! I am your SRM AI Academic Scheduling Assistant.**\nAsk me a question below or click any prompt above to get started.`,
       timestamp: new Date().toISOString(),
       tool_called: null
     }
@@ -160,18 +218,17 @@ const AIAssistantWidget = () => {
             <Bot className="w-5 h-5 text-white" />
             <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-green-400 rounded-full ring-2 ring-white animate-ping" />
           </div>
-          <span className="text-sm font-bold tracking-wide">SRM AI Assistant</span>
+          <span className="text-sm font-bold tracking-wide">AI Assistant</span>
         </button>
       )}
 
       {/* Slide-out / Floating Chat Window */}
       {isOpen && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 backdrop-blur-xl ${
-            isExpanded
-              ? 'w-[90vw] md:w-[680px] h-[85vh] max-h-[800px]'
-              : 'w-[92vw] sm:w-[420px] h-[580px] max-h-[90vh]'
-          }`}
+          className={`fixed bottom-6 right-6 z-50 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 backdrop-blur-xl ${isExpanded
+            ? 'w-[90vw] md:w-[680px] h-[85vh] max-h-[800px]'
+            : 'w-[92vw] sm:w-[420px] h-[580px] max-h-[90vh]'
+            }`}
         >
           {/* Header */}
           <div className="p-4 bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-700 text-white flex items-center justify-between shrink-0 shadow-md">
@@ -215,21 +272,23 @@ const AIAssistantWidget = () => {
             </div>
           </div>
 
-          {/* Quick Suggestion Chips */}
-          <div className="px-3 py-2 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800/80 overflow-x-auto whitespace-nowrap flex items-center gap-1.5 scrollbar-thin">
-            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider shrink-0 pl-1">
+          {/* Quick Suggestion Prompts List */}
+          <div className="px-3 py-2 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800/80 max-h-28 overflow-y-auto scrollbar-thin">
+            <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1.5 pl-0.5">
               Prompts:
-            </span>
-            {SUGGESTED_PROMPTS.map((p, idx) => (
-              <button
-                key={idx}
-                onClick={() => handleSendMessage(p)}
-                disabled={loading}
-                className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-slate-700/80 dark:hover:text-brand-400 border border-slate-200 dark:border-slate-700 transition-all shrink-0 shadow-xs"
-              >
-                {p}
-              </button>
-            ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SUGGESTED_PROMPTS.map((p, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => handleSendMessage(p)}
+                  disabled={loading}
+                  className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-slate-700/80 dark:hover:text-brand-400 border border-slate-200 dark:border-slate-700 transition-all shadow-xs text-left"
+                >
+                  {idx + 1}. {p}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Message List */}
@@ -249,15 +308,14 @@ const AIAssistantWidget = () => {
 
                   <div className={`max-w-[85%] space-y-1 ${isUser ? 'items-end' : 'items-start'}`}>
                     <div
-                      className={`p-3.5 rounded-2xl text-xs md:text-sm leading-relaxed ${
-                        isUser
-                          ? 'bg-gradient-to-r from-brand-600 to-indigo-600 text-white rounded-tr-xs shadow-md shadow-brand-600/10'
-                          : m.isError
+                      className={`p-3.5 rounded-2xl text-xs md:text-sm leading-relaxed ${isUser
+                        ? 'bg-gradient-to-r from-brand-600 to-indigo-600 text-white rounded-tr-xs shadow-md shadow-brand-600/10'
+                        : m.isError
                           ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-tl-xs'
                           : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 rounded-tl-xs shadow-xs'
-                      }`}
+                        }`}
                     >
-                      <div className="font-sans space-y-0.5">{renderFormattedMessage(m.message)}</div>
+                      <div className="font-sans space-y-0.5">{renderFormattedMessage(m.message, isUser)}</div>
 
                       {/* Tool tag indicator */}
                       {m.tool_called && (
