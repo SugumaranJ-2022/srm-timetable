@@ -42,7 +42,9 @@ const AttendanceManager = () => {
   // Faculty Attendance Marking State
   const [selectedSectionId, setSelectedSectionId] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
-  const [markingDate, setMarkingDate] = useState(new Date().toISOString().slice(0, 10));
+  const [markingDate, setMarkingDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
   const [periodNumber, setPeriodNumber] = useState(1);
   const [attendanceSheet, setAttendanceSheet] = useState([]);
   const [submittingMarking, setSubmittingMarking] = useState(false);

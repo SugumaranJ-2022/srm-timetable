@@ -137,12 +137,12 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
 
           <div className="flex items-center gap-2.5">
             <button
-              onClick={() => handleGenerateScoped('ALL', null, null, 'All 22 Sections (Faculty-Wide)')}
+              onClick={() => handleGenerateScoped('ALL', null, null, `All ${summary?.sections_count ?? 0} Sections (Faculty-Wide)`)}
               disabled={generating}
               className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold rounded-xl shadow-md shadow-indigo-600/20 transition-all cursor-pointer disabled:opacity-50 active:scale-95"
             >
               {generating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-white" />}
-              Generate All 22 Sections
+              Generate All {summary?.sections_count ?? 0} Sections
             </button>
             <button
               onClick={fetchHierarchy}
@@ -176,7 +176,7 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <span className="text-xs font-semibold uppercase tracking-wider">Faculties</span>
             <Building className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.faculties_count || 1}</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.faculties_count ?? 0}</div>
           <div className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1 font-bold">FSH Campus</div>
         </div>
 
@@ -185,8 +185,8 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <span className="text-xs font-semibold uppercase tracking-wider">Departments</span>
             <Layers className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.departments_count || 2}</div>
-          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-bold">CA & CS</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.departments_count ?? 0}</div>
+          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-bold">Academic Depts</div>
         </div>
 
         <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:shadow-sm transition-shadow">
@@ -194,8 +194,8 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <span className="text-xs font-semibold uppercase tracking-wider">Programs</span>
             <BookOpen className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.programs_count || 6}</div>
-          <div className="text-[11px] text-cyan-600 dark:text-cyan-400 mt-1 font-bold">4 PG + 2 UG</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.programs_count ?? 0}</div>
+          <div className="text-[11px] text-cyan-600 dark:text-cyan-400 mt-1 font-bold">UG & PG</div>
         </div>
 
         <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:shadow-sm transition-shadow">
@@ -203,8 +203,8 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <span className="text-xs font-semibold uppercase tracking-wider">Total Sections</span>
             <Users className="w-4 h-4 text-purple-500 dark:text-purple-400" />
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.sections_count || 22}</div>
-          <div className="text-[11px] text-purple-600 dark:text-purple-400 mt-1 font-bold">16 CA + 6 CS</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.sections_count ?? 0}</div>
+          <div className="text-[11px] text-purple-600 dark:text-purple-400 mt-1 font-bold">Active cohorts</div>
         </div>
 
         <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:shadow-sm transition-shadow">
@@ -212,8 +212,8 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <span className="text-xs font-semibold uppercase tracking-wider">Classrooms</span>
             <DoorOpen className="w-4 h-4 text-amber-500 dark:text-amber-400" />
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.total_classrooms_count || 32}</div>
-          <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-bold">22 Lecture + 10 Labs</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.total_classrooms_count ?? 0}</div>
+          <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-bold">Rooms & Labs</div>
         </div>
 
         <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:shadow-sm transition-shadow">
@@ -221,8 +221,8 @@ export default function AcademicHierarchy({ onNavigateToTimetable }) {
             <span className="text-xs font-semibold uppercase tracking-wider">Faculty Members</span>
             <Award className="w-4 h-4 text-rose-500 dark:text-rose-400" />
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.total_staff_count || 30}</div>
-          <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 font-bold">100% Balanced Load</div>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{summary?.total_staff_count ?? 0}</div>
+          <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 font-bold">Staff Roster</div>
         </div>
       </div>
 

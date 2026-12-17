@@ -6,7 +6,7 @@ import traceback
 
 from backend.app.core.config import settings
 from backend.app.core.database import Base, engine
-from backend.app.api import auth, admin, timetables, attendance, leave, reservations, examinations, ai_assistant, analytics, reports, notifications, hierarchy
+from backend.app.api import auth, admin, timetables, attendance, leave, reservations, ai_assistant, analytics, reports, notifications, hierarchy
 
 async def init_db_and_seed():
     async with engine.begin() as conn:
@@ -29,6 +29,16 @@ async def init_db_and_seed():
                 for col_name, col_type in needed_columns:
                     if col_name not in columns:
                         connection.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
+
+                td_res = connection.execute("PRAGMA table_info(timetable_details)")
+                td_cols = [row[1] for row in td_res.fetchall()]
+                if td_cols and "session_type" not in td_cols:
+                    connection.execute("ALTER TABLE timetable_details ADD COLUMN session_type VARCHAR(20) DEFAULT 'Theory'")
+
+                fl_res = connection.execute("PRAGMA table_info(faculty_leave_requests)")
+                fl_cols = [row[1] for row in fl_res.fetchall()]
+                if fl_cols and "period_numbers" not in fl_cols:
+                    connection.execute("ALTER TABLE faculty_leave_requests ADD COLUMN period_numbers VARCHAR(100)")
             except Exception:
                 pass
         
@@ -44,10 +54,13 @@ async def init_db_and_seed():
         test_accounts = [
             ("admin@college.edu", "Admin123!", "Admin"),
             ("admin@srm.edu.in", "Admin@1234", "Admin"),
-            ("admin@test.local", "Admin123!", "Admin"),
-            ("faculty@test.local", "Faculty123!", "Staff"),
-            ("student@test.local", "Student123!", "Student"),
         ]
+        if not settings.is_production:
+            test_accounts.extend([
+                ("admin@test.local", "Admin123!", "Admin"),
+                ("faculty@test.local", "Faculty123!", "Staff"),
+                ("student@test.local", "Student123!", "Student"),
+            ])
         for email, raw_pwd, role in test_accounts:
             res = await session.execute(select(User).where(User.email.ilike(email.strip())))
             existing = res.scalars().first()
@@ -104,6 +117,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Security headers middleware
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-XSS-Protection", "1; mode=block")
+    return response
+
 # Global exception handler — ensures CORS headers are sent even on 500 errors
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -129,7 +152,6 @@ app.include_router(timetables.router, prefix=settings.API_V1_STR)
 app.include_router(attendance.router, prefix=settings.API_V1_STR)
 app.include_router(leave.router, prefix=settings.API_V1_STR)
 app.include_router(reservations.router, prefix=settings.API_V1_STR)
-app.include_router(examinations.router, prefix=settings.API_V1_STR)
 app.include_router(ai_assistant.router, prefix=settings.API_V1_STR)
 app.include_router(analytics.router, prefix=settings.API_V1_STR)
 app.include_router(reports.router, prefix=settings.API_V1_STR)
@@ -149,8 +171,18 @@ def health_check():
     """Lightweight health check endpoint for UptimeRobot ping / keep-alive."""
     return {"status": "ok", "service": "srm-timetable-backend"}
 
+@app.get("/ready")
+async def readiness_check(db: AsyncSession = Depends(get_db)):
+    """Readiness probe verifying database connectivity."""
+    from sqlalchemy import text
+    await db.execute(text("SELECT 1"))
+    return {"status": "ready", "database": "connected"}
+
 @app.get("/debug-db")
 async def debug_db(db: AsyncSession = Depends(get_db)):
+    from fastapi import HTTPException
+    if settings.is_production:
+        raise HTTPException(status_code=404, detail="Not found")
     from backend.app.models.models import User
     from sqlalchemy.future import select
     res = await db.execute(select(User))

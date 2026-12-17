@@ -166,8 +166,9 @@ export const renderGroupedSectionOptions = (sections = [], activeDept = 'ALL', f
   const labelFn = formatOption || defaultFormat;
 
   if (activeDept === 'CA') {
+    if (CA.length === 0) return null;
     return (
-      <optgroup label="📂 Department of Computer Applications (16 Sections)">
+      <optgroup label={`📂 Department of Computer Applications (${CA.length} Sections)`}>
         {CA.map(s => (
           <option key={s.id} value={s.id}>{labelFn(s)}</option>
         ))}
@@ -176,8 +177,9 @@ export const renderGroupedSectionOptions = (sections = [], activeDept = 'ALL', f
   }
 
   if (activeDept === 'CS') {
+    if (CS.length === 0) return null;
     return (
-      <optgroup label="📂 Department of Computer Science (6 Sections)">
+      <optgroup label={`📂 Department of Computer Science (${CS.length} Sections)`}>
         {CS.map(s => (
           <option key={s.id} value={s.id}>{labelFn(s)}</option>
         ))}
@@ -185,19 +187,23 @@ export const renderGroupedSectionOptions = (sections = [], activeDept = 'ALL', f
     );
   }
 
-  // ALL: Separated into two distinct Department optgroups
+  // ALL: Separated into two distinct Department optgroups (only when populated)
   return (
     <>
-      <optgroup label="📂 Department of Computer Applications (16 Sections)">
-        {CA.map(s => (
-          <option key={s.id} value={s.id}>{labelFn(s)}</option>
-        ))}
-      </optgroup>
-      <optgroup label="📂 Department of Computer Science (6 Sections)">
-        {CS.map(s => (
-          <option key={s.id} value={s.id}>{labelFn(s)}</option>
-        ))}
-      </optgroup>
+      {CA.length > 0 && (
+        <optgroup label={`📂 Department of Computer Applications (${CA.length} Sections)`}>
+          {CA.map(s => (
+            <option key={s.id} value={s.id}>{labelFn(s)}</option>
+          ))}
+        </optgroup>
+      )}
+      {CS.length > 0 && (
+        <optgroup label={`📂 Department of Computer Science (${CS.length} Sections)`}>
+          {CS.map(s => (
+            <option key={s.id} value={s.id}>{labelFn(s)}</option>
+          ))}
+        </optgroup>
+      )}
     </>
   );
 };

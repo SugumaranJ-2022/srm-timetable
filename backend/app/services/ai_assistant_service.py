@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.models import (
     AIAssistantConversation, AIAssistantMessage, User, Staff, Student,
     Section, Subject, Classroom, TimeSlot, Timetable, TimetableDetail,
-    SectionSubject, AcademicCalendarEvent, staff_subject_association
+    SectionSubject, AcademicCalendarEvent,
+    Substitution, staff_subject_association
 )
-from backend.app.core.day_order import get_day_order_info
+from backend.app.core.day_order import get_day_order_info, ist_now, ist_today
 from backend.app.services.scheduling_service import explain_timetable_conflicts
 from backend.app.services.attendance_service import get_student_attendance_summary
 
@@ -59,7 +60,7 @@ async def process_ai_assistant_query(
     tool_executed = None
     response_content = ""
 
-    today_dt = date.today()
+    today_dt = ist_today()
     today_str = today_dt.strftime("%Y-%m-%d")
     cal_res = await db.execute(select(AcademicCalendarEvent).where(AcademicCalendarEvent.type == "holiday"))
     db_holidays = [ev.date for ev in cal_res.scalars().all()]
@@ -84,7 +85,7 @@ async def process_ai_assistant_query(
         "do v" in q_lower or "do-v" in q_lower or
         "what day is today" in q_lower or "which day order" in q_lower or "order of today" in q_lower or
         "day order follow" in q_lower or
-        ("today" in q_lower and ("order" in q_lower or "timetable" in q_lower or "day" in q_lower)) or
+        ("today" in q_lower and ("order" in q_lower or "timetable" in q_lower)) or
         ("what is" in q_lower and "day" in q_lower and ("order" in q_lower or "timetable" in q_lower))
     )
 
@@ -145,7 +146,7 @@ async def process_ai_assistant_query(
         "today schedule" in q_lower or "today's period" in q_lower or "today period" in q_lower
     ):
         tool_executed = "get_next_class"
-        now_time = datetime.now().time()
+        now_time = ist_now().time()
 
         if do_info.get("is_holiday") or not do_info.get("day_order"):
             reason = "Weekend" if do_info.get("is_weekend") else "Official Academic Holiday"
@@ -380,6 +381,62 @@ async def process_ai_assistant_query(
                 response_content = "Student record not linked."
         else:
             response_content = "Attendance percentage queries are available for students. As Faculty / Admin, view section attendance under **Resource Registry**."
+
+    # Intent 8: Academic Calendar & Upcoming Holidays/Events
+    elif "calendar" in q_lower or "holiday" in q_lower or "upcoming event" in q_lower or "events" in q_lower:
+        tool_executed = "get_academic_calendar"
+        cal_events_res = await db.execute(
+            select(AcademicCalendarEvent)
+            .where(AcademicCalendarEvent.date >= today_str)
+            .order_by(AcademicCalendarEvent.date)
+            .limit(8)
+        )
+        events = cal_events_res.scalars().all()
+        if events:
+            lines = [f"📅 **Upcoming Academic Calendar Events (from {today_str}):**"]
+            for ev in events:
+                lines.append(f"- **{ev.date}** [{ev.type.upper()}]: **{ev.title}**")
+            response_content = "\n".join(lines)
+        else:
+            response_content = f"📅 **Academic Calendar:**\n- No upcoming events or holidays recorded from {today_str}."
+
+    # Intent 9: Examination Schedule (Academic Calendar)
+    elif "exam" in q_lower or "examination" in q_lower or "hall ticket" in q_lower:
+        tool_executed = "get_examination_schedule"
+        cal_exams_res = await db.execute(
+            select(AcademicCalendarEvent)
+            .where(AcademicCalendarEvent.type == "exam", AcademicCalendarEvent.date >= today_str)
+            .order_by(AcademicCalendarEvent.date)
+            .limit(6)
+        )
+        cal_exams = cal_exams_res.scalars().all()
+        if cal_exams:
+            lines = ["📌 **Scheduled Examination Dates (Academic Calendar):**"]
+            for ev in cal_exams:
+                lines.append(f"- **{ev.date}**: **{ev.title}**")
+            response_content = "\n".join(lines)
+        else:
+            response_content = "📌 **Examination Schedule:**\n- No upcoming examination dates are currently scheduled on the Academic Calendar."
+
+    # Intent 10: Substitution & Coverage Status
+    elif "substitute" in q_lower or "substitution" in q_lower or "leave" in q_lower:
+        tool_executed = "get_substitutions"
+        if user.role in ["Admin", "SuperAdmin", "AcademicAdmin", "HOD", "Staff"]:
+            sub_res = await db.execute(
+                select(Substitution)
+                .where(Substitution.date == today_str)
+                .limit(10)
+            )
+            subs = sub_res.scalars().all()
+            if subs:
+                lines = [f"📌 **Active Substitutions for Today ({today_str}):**"]
+                for sb in subs:
+                    lines.append(f"- Slot #{sb.timeslot_id}: Staff #{sb.original_staff_id} covered by **Staff #{sb.substitute_staff_id}**")
+                response_content = "\n".join(lines)
+            else:
+                response_content = f"✅ **Substitutions ({today_str}):**\n- No faculty substitutions recorded for today."
+        else:
+            response_content = "📌 **Substitution Details:**\n- Faculty substitution management is restricted to **Administrators**, **HODs**, and **Staff**."
 
     # Fallback response
     else:

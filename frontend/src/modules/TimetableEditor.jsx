@@ -28,7 +28,8 @@ const TimetableEditor = () => {
   const [sections, setSections] = useState([]);
   const [selectedSectionId, setSelectedSectionId] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('ALL'); // 'ALL' | 'CA' | 'CS'
-  const [academicYear, setAcademicYear] = useState('2026-27');
+  const [academicYear, setAcademicYear] = useState('');
+  const [academicYears, setAcademicYears] = useState([]);
   const [semester, setSemester] = useState(1);
 
   // Loaded Timetable details
@@ -67,7 +68,9 @@ const TimetableEditor = () => {
   const [showRepairModal, setShowRepairModal] = useState(false);
   const [repairStaffId, setRepairStaffId] = useState('');
   const [repairRoomId, setRepairRoomId] = useState('');
-  const [repairDate, setRepairDate] = useState(new Date().toISOString().slice(0, 10));
+  const [repairDate, setRepairDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
   const [repairReason, setRepairReason] = useState('Emergency Faculty Leave / Maintenance');
   const [repairResults, setRepairResults] = useState(null);
   const [repairing, setRepairing] = useState(false);
@@ -81,16 +84,28 @@ const TimetableEditor = () => {
   useEffect(() => {
     const loadBasics = async () => {
       try {
-        const [secs, staff, subs, rooms] = await Promise.all([
+        const [secs, staff, subs, rooms, history] = await Promise.all([
           adminApi.getSections(),
           adminApi.getStaff(),
           adminApi.getSubjects(),
-          adminApi.getClassrooms()
+          adminApi.getClassrooms(),
+          adminApi.getImportHistory().catch(() => ({ batches: [] }))
         ]);
         setSections(secs);
         setStaffList(staff);
         setSubjectsList(subs);
         setClassroomsList(rooms);
+
+        const batches = Array.isArray(history) ? history : (history?.batches || []);
+        const yrs = Array.from(new Set([
+          ...batches.map(b => b.academic_year).filter(Boolean),
+          ...secs.map(s => s.academic_year).filter(Boolean),
+        ]));
+        if (yrs.length === 0 && secs.length > 0) {
+          yrs.push('2026-27');
+        }
+        setAcademicYears(yrs);
+        setAcademicYear(yrs[0] || '');
       } catch (e) {
         console.error(e);
         setError('Failed to load sections metadata.');
@@ -487,10 +502,16 @@ const TimetableEditor = () => {
           <select
             value={academicYear}
             onChange={(e) => setAcademicYear(e.target.value)}
-            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-850 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
+            disabled={academicYears.length === 0}
+            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-850 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm disabled:opacity-60"
           >
-            <option value="2026-27">2026 - 2027</option>
-            <option value="2027-28">2027 - 2028</option>
+            {academicYears.length === 0 ? (
+              <option value="">-- No Data Uploaded --</option>
+            ) : (
+              academicYears.map(yr => (
+                <option key={yr} value={yr}>{yr}</option>
+              ))
+            )}
           </select>
         </div>
 
@@ -511,10 +532,16 @@ const TimetableEditor = () => {
             onChange={(e) => setGenerationScope(e.target.value)}
             className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-850 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
           >
-            <option value="ALL">All 22 Sections (Faculty-Wide)</option>
-            <option value="DEPT_CA">Dept. of Computer Applications (16 Secs)</option>
-            <option value="DEPT_CS">Dept. of Computer Science (6 Secs)</option>
-            <option value="SECTION">Single Selected Section</option>
+            <option value="ALL">All Sections ({sections.length})</option>
+            {sections.some(s => categorizeSection(s) === 'CA') && (
+              <option value="DEPT_CA">Dept. of Computer Applications</option>
+            )}
+            {sections.some(s => categorizeSection(s) === 'CS') && (
+              <option value="DEPT_CS">Dept. of Computer Science</option>
+            )}
+            {sections.length > 0 && (
+              <option value="SECTION">Single Selected Section</option>
+            )}
           </select>
         </div>
 
@@ -542,32 +569,36 @@ const TimetableEditor = () => {
                     ? 'bg-brand-600 text-white'
                     : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
                   }`}
-                title="All 22 Sections"
+                title="All Sections"
               >
-                All
+                All ({sections.length})
               </button>
-              <button
-                type="button"
-                onClick={() => setSelectedDeptFilter('CA')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CA'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-blue-600 dark:text-blue-400 hover:bg-blue-500/10'
-                  }`}
-                title="Dept of Computer Applications (16 Secs)"
-              >
-                CA (16)
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedDeptFilter('CS')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CS'
-                    ? 'bg-cyan-600 text-white'
-                    : 'text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/10'
-                  }`}
-                title="Dept of Computer Science (6 Secs)"
-              >
-                CS (6)
-              </button>
+              {sections.some(s => categorizeSection(s) === 'CA') && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDeptFilter('CA')}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CA'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-blue-600 dark:text-blue-400 hover:bg-blue-500/10'
+                    }`}
+                  title="Dept of Computer Applications"
+                >
+                  CA
+                </button>
+              )}
+              {sections.some(s => categorizeSection(s) === 'CS') && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDeptFilter('CS')}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CS'
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/10'
+                    }`}
+                  title="Dept of Computer Science"
+                >
+                  CS
+                </button>
+              )}
             </div>
           </div>
           <select

@@ -185,7 +185,7 @@ const TimetableGrid = ({
 
                 if (detail) {
                   const isProjectSub = detail.subject_name?.toLowerCase().includes('project') || detail.subject_code?.toLowerCase().includes('prj');
-                  const isLabSub = detail.room_number?.toLowerCase().includes('lab');
+                  const isLabSub = detail.session_type === 'Practical' || detail.room_number?.toLowerCase().includes('lab');
                   const isVAC = detail.subject_code?.toLowerCase().includes('vac');
                   const cardBg = isProjectSub
                     ? 'rgba(239, 68, 68, 0.12)'
@@ -224,7 +224,9 @@ const TimetableGrid = ({
                               Proj
                             </span>
                           ) : isLabSub ? (
-                            <span className="text-base leading-none select-none" title="Lab Session">🖥️</span>
+                            <span className="text-[8px] font-extrabold text-teal-700 dark:text-teal-300 bg-teal-500/20 px-1.5 py-0.5 rounded border border-teal-500/35 uppercase select-none" title="Practical Session">
+                              Practical
+                            </span>
                           ) : isVAC ? (
                             <span className="text-[8px] font-extrabold text-purple-600 dark:text-purple-400 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/35 uppercase select-none">
                               VAC
@@ -232,7 +234,9 @@ const TimetableGrid = ({
                           ) : slotType === 'Online' ? (
                             <Monitor className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
                           ) : (
-                            <span className="text-base leading-none select-none" title="Theory Class">📚</span>
+                            <span className="text-[8px] font-extrabold text-brand-700 dark:text-brand-300 bg-brand-500/15 px-1.5 py-0.5 rounded border border-brand-500/25 uppercase select-none" title="Theory Class">
+                              Theory
+                            </span>
                           )}
                         </div>
                       </div>

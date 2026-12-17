@@ -48,6 +48,24 @@ class Settings:
     
     # Database
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./timetable.db")
+
+    # Academic & Scheduling Configuration (SRMIST FSH - Computer Applications)
+    INSTITUTION_NAME: str = os.getenv("INSTITUTION_NAME", "SRM Institute of Science and Technology")
+    FACULTY_NAME: str = os.getenv("FACULTY_NAME", "Faculty of Science and Humanities")
+    DEPARTMENT_NAME: str = os.getenv("DEPARTMENT_NAME", "Department of Computer Applications")
+    DEFAULT_SECTION_STRENGTH: int = int(os.getenv("DEFAULT_SECTION_STRENGTH", "60"))
+    TEACHING_PERIODS_PER_DAY: int = int(os.getenv("TEACHING_PERIODS_PER_DAY", "5"))
+    CYCLE_TEACHING_PERIODS: int = int(os.getenv("CYCLE_TEACHING_PERIODS", "25"))
+    PERIOD_DURATION_MINUTES: int = int(os.getenv("PERIOD_DURATION_MINUTES", "45"))
+    BREAK_DURATION_MINUTES: int = int(os.getenv("BREAK_DURATION_MINUTES", "30"))
+    SESSION_SHIFT: str = os.getenv("SESSION_SHIFT", "Forenoon")
+    TIMEZONE: str = os.getenv("TIMEZONE", "Asia/Kolkata")
+    DAY_ORDER_ANCHOR_DATE: str = os.getenv("DAY_ORDER_ANCHOR_DATE", "2026-11-30")
+
+    # Optional Production Workers & Local LLM
+    REDIS_URL: str = os.getenv("REDIS_URL", "")
+    OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "")
+    OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "llama3.2")
     
     @property
     def is_development(self) -> bool:

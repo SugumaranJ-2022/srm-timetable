@@ -18,7 +18,8 @@ class LeaveApplyRequest(BaseModel):
     staff_id: Optional[int] = None
     start_date: str = Field(..., description="YYYY-MM-DD")
     end_date: str = Field(..., description="YYYY-MM-DD")
-    leave_type: str = "Casual"  # Casual, Medical, OnDuty, Academic
+    leave_type: str = "Medical"  # Medical, Casual, OnDuty, Academic
+    period_numbers: Optional[str] = "All"  # e.g. "1,2" or "All"
     reason: str
 
 class LeaveReviewRequest(BaseModel):
@@ -44,6 +45,7 @@ async def apply_leave(
         start_date=req.start_date,
         end_date=req.end_date,
         leave_type=req.leave_type,
+        period_numbers=req.period_numbers or "All",
         reason=req.reason,
         status="Pending",
         created_at=datetime.utcnow()
@@ -61,6 +63,7 @@ async def apply_leave(
 
 
 @router.get("/my")
+@router.get("/my-leaves")
 async def get_my_leaves(
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_staff)
@@ -79,9 +82,11 @@ async def get_my_leaves(
     return [
         {
             "id": l.id,
+            "staff_id": l.staff_id,
             "start_date": l.start_date,
             "end_date": l.end_date,
             "leave_type": l.leave_type,
+            "period_numbers": getattr(l, "period_numbers", None) or "All",
             "reason": l.reason,
             "status": l.status,
             "review_remarks": l.review_remarks,
@@ -93,6 +98,7 @@ async def get_my_leaves(
 
 @router.get("/all")
 async def get_all_leaves(
+    status_filter: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     current_user = Depends(get_current_hod)
 ):
@@ -102,6 +108,8 @@ async def get_all_leaves(
         .order_by(FacultyLeaveRequest.id.desc())
         .options(selectinload(FacultyLeaveRequest.staff))
     )
+    if status_filter:
+        stmt = stmt.where(FacultyLeaveRequest.status == status_filter)
     res = await db.execute(stmt)
     leaves = res.scalars().all()
     return [
@@ -112,6 +120,7 @@ async def get_all_leaves(
             "start_date": l.start_date,
             "end_date": l.end_date,
             "leave_type": l.leave_type,
+            "period_numbers": getattr(l, "period_numbers", None) or "All",
             "reason": l.reason,
             "status": l.status,
             "review_remarks": l.review_remarks,

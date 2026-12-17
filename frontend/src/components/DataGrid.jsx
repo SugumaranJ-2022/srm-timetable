@@ -15,15 +15,18 @@ const DataGrid = ({ columns, data, loading = false, itemsPerPage = 8 }) => {
     setSortConfig({ key, direction });
   };
 
-  // 1. Search Filter (fuzzy match across all searchable fields)
+  // 1. Search Filter (fuzzy match across all searchable fields, ignoring punctuation/hyphens)
   const filteredData = useMemo(() => {
     if (!searchTerm) return data;
     const lowerSearch = searchTerm.toLowerCase();
+    const normSearch = lowerSearch.replace(/[^a-z0-9]/g, '');
     return data.filter((item) => {
       return Object.keys(item).some((key) => {
         const val = item[key];
         if (val === null || val === undefined) return false;
-        return String(val).toLowerCase().includes(lowerSearch);
+        const s = String(val).toLowerCase();
+        if (s.includes(lowerSearch)) return true;
+        return normSearch && s.replace(/[^a-z0-9]/g, '').includes(normSearch);
       });
     });
   }, [data, searchTerm]);

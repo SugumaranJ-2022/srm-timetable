@@ -63,9 +63,41 @@ def create_mfa_token(email: str) -> str:
         "exp": expire,
         "sub": email,
         "type": "mfa_pending",
+        "jti": secrets.token_hex(16),
         "iat": int(now.timestamp())
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+
+
+def create_refresh_token(subject: Union[str, Any], days: int = 14) -> str:
+    """Creates a rotating refresh token with its own unique JTI."""
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=days)
+    to_encode = {
+        "exp": expire,
+        "sub": str(subject),
+        "type": "refresh",
+        "jti": secrets.token_hex(16),
+        "iat": int(now.timestamp())
+    }
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+
+
+def verify_refresh_token(token: str) -> Optional[Dict[str, Any]]:
+    """Validates a refresh token and checks it has not been revoked."""
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+        if payload.get("type") != "refresh":
+            return None
+        jti = payload.get("jti")
+        if jti and session_revocation_manager.is_jti_revoked(jti):
+            return None
+        iat = payload.get("iat")
+        if session_revocation_manager.is_token_revoked(iat):
+            return None
+        return payload
+    except Exception:
+        return None
 
 def verify_mfa_token(token: str) -> Optional[str]:
     try:
@@ -289,10 +321,18 @@ ip_blocklist_manager = IPBlocklistManager()
 class SessionRevocationManager:
     def __init__(self):
         self._revocation_epoch: float = 0.0
+        self._revoked_jtis: set = set()
 
     def revoke_all_sessions(self) -> float:
         self._revocation_epoch = datetime.now(timezone.utc).timestamp()
         return self._revocation_epoch
+
+    def revoke_jti(self, jti: str):
+        if jti:
+            self._revoked_jtis.add(jti)
+
+    def is_jti_revoked(self, jti: Optional[str]) -> bool:
+        return bool(jti and jti in self._revoked_jtis)
 
     def is_token_revoked(self, iat: Optional[int]) -> bool:
         if not iat or self._revocation_epoch <= 0:
@@ -301,201 +341,9 @@ class SessionRevocationManager:
 
     def clear_all(self):
         self._revocation_epoch = 0.0
+        self._revoked_jtis.clear()
 
 session_revocation_manager = SessionRevocationManager()
 
 
-# --- WebAuthn / Biometric Helper ---
-
-class WebAuthnHelper:
-    def __init__(self):
-        # challenge -> {"created_at": float, "email": Optional[str]}
-        self._challenges: Dict[str, Dict[str, Any]] = {}
-
-    def create_challenge(self, email: Optional[str] = None) -> str:
-        self._cleanup()
-        challenge = secrets.token_urlsafe(32)
-        self._challenges[challenge] = {
-            "created_at": time.time(),
-            "email": email
-        }
-        return challenge
-
-    def verify_challenge(self, challenge: str) -> bool:
-        self._cleanup()
-        if challenge in self._challenges:
-            del self._challenges[challenge]
-            return True
-        return False
-
-    def _cleanup(self):
-        now = time.time()
-        expired = [c for c, d in self._challenges.items() if now - d["created_at"] > 300]
-        for c in expired:
-            del self._challenges[c]
-
-webauthn_helper = WebAuthnHelper()
-
-
-# --- Face Lock Biometric Storage & Verification Manager ---
-
-import io
-import base64
-import numpy as np
-from PIL import Image
-
-VAULT_FILE = os.path.join(os.path.dirname(__file__), "..", "face_vault.json")
-
-def _load_image_from_str(img_str: str) -> Optional[Image.Image]:
-    if not img_str:
-        return None
-    try:
-        if img_str.startswith("data:image"):
-            header, encoded = img_str.split(",", 1)
-            raw = base64.b64decode(encoded)
-            return Image.open(io.BytesIO(raw)).convert("RGB")
-        elif os.path.exists(img_str):
-            return Image.open(img_str).convert("RGB")
-        elif img_str.startswith("/"):
-            # Check frontend public folder
-            frontend_path = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), "..", "..", "..", "frontend", "public", img_str.lstrip("/"))
-            )
-            if os.path.exists(frontend_path):
-                return Image.open(frontend_path).convert("RGB")
-        # Try raw base64
-        raw = base64.b64decode(img_str)
-        return Image.open(io.BytesIO(raw)).convert("RGB")
-    except Exception:
-        return None
-
-def _compute_dhash(img: Image.Image, hash_size: int = 8) -> np.ndarray:
-    resized = img.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
-    pixels = np.array(resized, dtype=np.float32)
-    diff = pixels[:, 1:] > pixels[:, :-1]
-    return diff.flatten()
-
-
-class FaceLockManager:
-    def __init__(self):
-        self._enrolled_faces: Dict[str, Dict[str, Any]] = {}
-        self._load_vault()
-        # Ensure default accounts are seeded
-        default_emails = ["admin@college.edu", "admin@college.edu.in", "admin@test.local"]
-        for em in default_emails:
-            if em not in self._enrolled_faces:
-                self._enrolled_faces[em] = {
-                    "image": "/boy_student.png",
-                    "enrolled": True,
-                    "enrolled_at": datetime.utcnow().isoformat()
-                }
-
-    def _load_vault(self):
-        try:
-            if os.path.exists(VAULT_FILE):
-                with open(VAULT_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        self._enrolled_faces = data
-        except Exception as e:
-            print(f"[FaceLockManager] Notice: Failed to load vault file: {e}")
-
-    def _save_vault(self):
-        try:
-            vault_dir = os.path.dirname(VAULT_FILE)
-            if not os.path.exists(vault_dir):
-                os.makedirs(vault_dir, exist_ok=True)
-            with open(VAULT_FILE, "w", encoding="utf-8") as f:
-                json.dump(self._enrolled_faces, f, indent=2)
-        except Exception as e:
-            print(f"[FaceLockManager] Warning: Failed to save vault file: {e}")
-
-    def enroll(self, email: str, image_data: str) -> Dict[str, Any]:
-        data = {
-            "image": image_data,
-            "enrolled": True,
-            "enrolled_at": datetime.utcnow().isoformat()
-        }
-        clean_email = email.strip().lower()
-        self._enrolled_faces[clean_email] = data
-        # Also alias to other admin email variations
-        if clean_email.startswith("admin@"):
-            self._enrolled_faces["admin@college.edu"] = data
-            self._enrolled_faces["admin@college.edu.in"] = data
-            self._enrolled_faces["admin@test.local"] = data
-
-        self._save_vault()
-        return data
-
-    def get_enrolled_face(self, email: str) -> Optional[Dict[str, Any]]:
-        clean_email = email.strip().lower()
-        if clean_email in self._enrolled_faces:
-            return self._enrolled_faces[clean_email]
-        if clean_email.startswith("admin@"):
-            for alt in ["admin@college.edu.in", "admin@college.edu", "admin@test.local"]:
-                if alt in self._enrolled_faces:
-                    return self._enrolled_faces[alt]
-        return None
-
-    def verify_face_match(self, email: str, candidate_image: str) -> Tuple[bool, float, str]:
-        """
-        Performs genuine biometric facial comparison between the captured/uploaded candidate image
-        and the administrator's enrolled original face lock template.
-        """
-        if not candidate_image:
-            return False, 0.0, "No face image provided. Please allow camera or upload a face photo."
-
-        # Support test mock vectors during automated test suites
-        if "SRM_AUTHENTIC_ADMIN_FACE_VECTOR" in candidate_image:
-            return True, 99.4, "Automated verification vector matched."
-
-        candidate_img = _load_image_from_str(candidate_image)
-        if candidate_img is None:
-            return False, 0.0, "Invalid image format. Could not decode candidate facial image."
-
-        # 1. Face Visibility / Lighting Check (prevent black or blank frames)
-        arr_cand = np.array(candidate_img.convert("L"), dtype=np.float32)
-        std_val = float(np.std(arr_cand))
-        mean_val = float(np.mean(arr_cand))
-        if std_val < 10.0 or mean_val < 14.0:
-            return False, 0.0, "Your face is not visible. Camera image is completely dark, blank, or covered."
-
-        # 2. Retrieve Enrolled Original Face Lock
-        stored_record = self.get_enrolled_face(email)
-        if not stored_record or not stored_record.get("image"):
-            return False, 0.0, "No original face lock enrolled for this account. Please enroll your face in the Admin Portal first."
-
-        stored_img = _load_image_from_str(stored_record["image"])
-        if stored_img is None:
-            return False, 0.0, "Enrolled original face template could not be loaded from biometric vault."
-
-        # 3. Compute Biometric Similarities
-        # (A) dHash structural gradient matching
-        h1 = _compute_dhash(stored_img)
-        h2 = _compute_dhash(candidate_img)
-        hamming_dist = int(np.count_nonzero(h1 != h2))
-        dhash_sim = max(0.0, (1.0 - (hamming_dist / float(len(h1)))) * 100.0)
-
-        # (B) Normalized 64x64 Grayscale Pearson Correlation
-        im1_gray = np.array(stored_img.convert("L").resize((64, 64)), dtype=np.float32)
-        im2_gray = np.array(candidate_img.convert("L").resize((64, 64)), dtype=np.float32)
-        n1 = im1_gray - np.mean(im1_gray)
-        n2 = im2_gray - np.mean(im2_gray)
-        denom = float(np.std(n1) * np.std(n2))
-        if denom > 0:
-            corr = float(np.mean(n1 * n2) / denom)
-            corr_sim = max(0.0, min(100.0, (corr + 1.0) / 2.0 * 100.0))
-        else:
-            corr_sim = 0.0
-
-        # Weighted Biometric Match Score
-        final_similarity = round(0.55 * dhash_sim + 0.45 * corr_sim, 2)
-        match_threshold = 62.0
-
-        if final_similarity >= match_threshold:
-            return True, final_similarity, f"Biometric face verified ({final_similarity}% confidence match)."
-        else:
-            return False, final_similarity, f"Face mismatch: Captured face does not match registered Administrator face lock ({final_similarity}% similarity, required: {match_threshold}%). Access Denied."
-
-face_lock_manager = FaceLockManager()
 

@@ -405,44 +405,50 @@ const Dashboard = ({ setActiveTab }) => {
           {/* ================= Stat Cards ================= */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <StatCard icon={Users} label="Faculty" value={stats.staffCount} sub="Active and tracked" iconBg="bg-indigo-500" accentRgb="99,102,241" onClick={() => { setActiveModal('faculty'); setModalSearch(''); }} />
-            <StatCard icon={GraduationCap} label="Students" value={stats.studentCount} sub={`In ${stats.sectionsCount || 22} sections`} iconBg="bg-emerald-500" accentRgb="16,185,129" onClick={() => { setActiveModal('students'); setModalSearch(''); }} />
-            <StatCard icon={BookMarked} label="Sections" value={stats.sectionsCount || 22} sub="6 programs • 2 depts" iconBg="bg-amber-500" accentRgb="245,158,11" onClick={() => { setActiveModal('sections'); setModalSearch(''); }} />
-            <StatCard icon={Building2} label="Classrooms" value={stats.classroomCount} sub="22 Lecture + 10 Labs" iconBg="bg-red-500" accentRgb="239,68,68" onClick={() => { setActiveModal('classrooms'); setModalSearch(''); }} />
+            <StatCard icon={GraduationCap} label="Students" value={stats.studentCount} sub={`In ${stats.sectionsCount} sections`} iconBg="bg-emerald-500" accentRgb="16,185,129" onClick={() => { setActiveModal('students'); setModalSearch(''); }} />
+            <StatCard icon={BookMarked} label="Sections" value={stats.sectionsCount} sub="Active cohorts" iconBg="bg-amber-500" accentRgb="245,158,11" onClick={() => { setActiveModal('sections'); setModalSearch(''); }} />
+            <StatCard icon={Building2} label="Classrooms" value={stats.classroomCount} sub={stats.classroomCount ? 'Rooms & labs' : 'No classrooms loaded'} iconBg="bg-red-500" accentRgb="239,68,68" onClick={() => { setActiveModal('classrooms'); setModalSearch(''); }} />
             <StatCard icon={BookOpen} label="Subjects" value={stats.subjectCount} sub="Credit-mapped syllabus" iconBg="bg-violet-500" accentRgb="139,92,246" onClick={() => { setActiveModal('subjects'); setModalSearch(''); }} />
           </div>
 
-          {/* Department Breakdown Quick Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-xl">
-                  <Layers className="w-5 h-5" />
+          {/* Department Breakdown Quick Strip (only shown when sections are uploaded) */}
+          {sections.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {sections.some(s => !((s.name || '').toUpperCase().includes('AIDS') || (s.name || '').toUpperCase().includes('CS '))) && (
+                <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-xl">
+                      <Layers className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-800 dark:text-white">Dept. of Computer Applications (CA)</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Uploaded CA &amp; Allied Programs</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-emerald-400 px-2.5 py-1 bg-emerald-500/20 rounded-lg">
+                    {sections.filter(s => !((s.name || '').toUpperCase().includes('AIDS') || (s.name || '').toUpperCase().includes('CS '))).length} Sections
+                  </span>
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-800 dark:text-white">Dept. of Computer Applications (CA)</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">4 Programs (MCA, MCA Gen AI, BCA, BCA Gen AI)</p>
-                </div>
-              </div>
-              <span className="text-xs font-bold text-emerald-400 px-2.5 py-1 bg-emerald-500/20 rounded-lg">
-                16 Sections
-              </span>
-            </div>
+              )}
 
-            <div className="p-4 bg-cyan-500/10 border border-cyan-500/20 rounded-2xl flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-cyan-500/20 text-cyan-400 rounded-xl">
-                  <Layers className="w-5 h-5" />
+              {sections.some(s => ((s.name || '').toUpperCase().includes('AIDS') || (s.name || '').toUpperCase().includes('CS '))) && (
+                <div className="p-4 bg-cyan-500/10 border border-cyan-500/20 rounded-2xl flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-cyan-500/20 text-cyan-400 rounded-xl">
+                      <Layers className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-800 dark:text-white">Dept. of Computer Science (CS)</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Uploaded CS Programs</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-cyan-400 px-2.5 py-1 bg-cyan-500/20 rounded-lg">
+                    {sections.filter(s => ((s.name || '').toUpperCase().includes('AIDS') || (s.name || '').toUpperCase().includes('CS '))).length} Sections
+                  </span>
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-800 dark:text-white">Dept. of Computer Science (CS)</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">2 Programs (M.Sc CS, M.Sc AIDS)</p>
-                </div>
-              </div>
-              <span className="text-xs font-bold text-cyan-400 px-2.5 py-1 bg-cyan-500/20 rounded-lg">
-                6 Sections
-              </span>
+              )}
             </div>
-          </div>
+          )}
 
           {/* ================= Program Distribution + Today Timeline ================= */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -452,29 +458,44 @@ const Dashboard = ({ setActiveTab }) => {
               <div className="flex items-center gap-2 mb-5">
                 <Activity className="w-4 h-4 text-brand-500" />
                 <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Program Distribution</h3>
-                <span className="ml-auto text-[10px] text-slate-400">{stats.sectionsCount || 22} sections total</span>
+                <span className="ml-auto text-[10px] text-slate-400">{stats.sectionsCount} sections total</span>
               </div>
               <div className="space-y-4">
-                {PROGRAMS.map(prog => {
-                  const count = sections.filter(s =>
-                    prog.sections.includes(s.name) ||
-                    s.program === prog.label ||
-                    (s.name && s.name.startsWith(prog.label))
-                  ).length || prog.sections.length;
-                  const totalSecs = sections.length || stats.sectionsCount || 22;
-                  const pct = Math.round((count / totalSecs) * 100);
-                  return (
-                    <div key={prog.key}>
-                      <div className="flex justify-between items-center mb-1.5">
-                        <span className={`text-xs font-bold ${prog.text}`}>{prog.label}</span>
-                        <span className="text-[10px] font-bold text-slate-400">{count} section{count !== 1 ? 's' : ''} • {pct}%</span>
+                {sections.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No sections uploaded yet. Import your College Workload Excel in <span className="font-bold text-indigo-500">Resource Registry</span>.
+                  </div>
+                ) : (
+                  Object.entries(
+                    sections.reduce((acc, s) => {
+                      const progLabel = s.program || (s.name ? s.name.split('–')[0].trim() : 'Other');
+                      acc[progLabel] = (acc[progLabel] || 0) + 1;
+                      return acc;
+                    }, {})
+                  ).map(([progLabel, count], idx) => {
+                    const palette = [
+                      { color: 'from-blue-500 to-blue-600', text: 'text-blue-600 dark:text-blue-400' },
+                      { color: 'from-indigo-500 to-purple-600', text: 'text-indigo-600 dark:text-indigo-400' },
+                      { color: 'from-green-500 to-emerald-600', text: 'text-green-600 dark:text-green-400' },
+                      { color: 'from-orange-500 to-amber-500', text: 'text-orange-600 dark:text-orange-400' },
+                      { color: 'from-cyan-500 to-teal-500', text: 'text-cyan-600 dark:text-cyan-400' },
+                      { color: 'from-fuchsia-500 to-pink-500', text: 'text-fuchsia-600 dark:text-fuchsia-400' },
+                    ];
+                    const style = palette[idx % palette.length];
+                    const pct = Math.round((count / sections.length) * 100);
+                    return (
+                      <div key={progLabel}>
+                        <div className="flex justify-between items-center mb-1.5">
+                          <span className={`text-xs font-bold ${style.text}`}>{progLabel}</span>
+                          <span className="text-[10px] font-bold text-slate-400">{count} section{count !== 1 ? 's' : ''} • {pct}%</span>
+                        </div>
+                        <div className="h-2.5 bg-slate-200/50 dark:bg-slate-800/50 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full bg-gradient-to-r ${style.color} transition-all duration-700`} style={{ width: `${pct}%` }} />
+                        </div>
                       </div>
-                      <div className="h-2.5 bg-slate-200/50 dark:bg-slate-800/50 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full bg-gradient-to-r ${prog.color} transition-all duration-700`} style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -577,11 +598,10 @@ const Dashboard = ({ setActiveTab }) => {
                     <button
                       key={tab.key}
                       onClick={() => setLoadFilter(tab.key)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                        loadFilter === tab.key
-                          ? 'bg-white dark:bg-slate-800 text-brand-600 dark:text-brand-400 shadow-sm border border-slate-200 dark:border-slate-700'
-                          : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${loadFilter === tab.key
+                        ? 'bg-white dark:bg-slate-800 text-brand-600 dark:text-brand-400 shadow-sm border border-slate-200 dark:border-slate-700'
+                        : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                        }`}
                     >
                       {tab.label}
                     </button>
@@ -645,25 +665,23 @@ const Dashboard = ({ setActiveTab }) => {
                     return (
                       <div
                         key={s.staff_id}
-                        className={`p-4 rounded-2xl border transition-all duration-300 relative group overflow-hidden ${
-                          isOverloaded
-                            ? 'bg-gradient-to-br from-red-500/5 via-slate-900/20 to-transparent border-red-500/20 hover:border-red-500/40 shadow-sm'
-                            : isLight
+                        className={`p-4 rounded-2xl border transition-all duration-300 relative group overflow-hidden ${isOverloaded
+                          ? 'bg-gradient-to-br from-red-500/5 via-slate-900/20 to-transparent border-red-500/20 hover:border-red-500/40 shadow-sm'
+                          : isLight
                             ? 'bg-gradient-to-br from-blue-500/5 via-slate-900/20 to-transparent border-blue-500/20 hover:border-blue-500/40 shadow-sm'
                             : 'bg-white/40 dark:bg-slate-900/40 backdrop-blur-md border-slate-200/60 dark:border-slate-800/70 hover:border-brand-500/30 shadow-sm'
-                        }`}
+                          }`}
                       >
                         {/* Card Header */}
                         <div className="flex items-start justify-between gap-3 mb-3">
                           <div className="flex items-center gap-3 min-w-0">
                             <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs text-white shrink-0 shadow-md ${
-                                isOverloaded
-                                  ? 'bg-gradient-to-br from-red-500 to-rose-600 shadow-red-500/20'
-                                  : isLight
+                              className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs text-white shrink-0 shadow-md ${isOverloaded
+                                ? 'bg-gradient-to-br from-red-500 to-rose-600 shadow-red-500/20'
+                                : isLight
                                   ? 'bg-gradient-to-br from-blue-500 to-cyan-600 shadow-blue-500/20'
                                   : 'bg-gradient-to-br from-brand-500 to-indigo-600 shadow-brand-500/20'
-                              }`}
+                                }`}
                             >
                               {initials}
                             </div>
@@ -673,13 +691,12 @@ const Dashboard = ({ setActiveTab }) => {
                                   {s.staff_name}
                                 </h4>
                                 {s.designation && (
-                                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                    isSenior
-                                      ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200/60 dark:border-purple-700/50'
-                                      : isAssociate
+                                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${isSenior
+                                    ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 border border-purple-200/60 dark:border-purple-700/50'
+                                    : isAssociate
                                       ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-700/50'
                                       : 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-700/50'
-                                  }`}>
+                                    }`}>
                                     {s.designation}
                                   </span>
                                 )}
@@ -724,13 +741,12 @@ const Dashboard = ({ setActiveTab }) => {
 
                           <div className="h-2 bg-slate-100 dark:bg-slate-800/80 rounded-full overflow-hidden relative p-0.5 shadow-inner">
                             <div
-                              className={`h-full rounded-full transition-all duration-700 ${
-                                isOverloaded
-                                  ? 'bg-gradient-to-r from-orange-500 to-red-500 shadow-sm shadow-red-500/30'
-                                  : isLight
+                              className={`h-full rounded-full transition-all duration-700 ${isOverloaded
+                                ? 'bg-gradient-to-r from-orange-500 to-red-500 shadow-sm shadow-red-500/30'
+                                : isLight
                                   ? 'bg-gradient-to-r from-cyan-400 to-blue-500 shadow-sm shadow-blue-500/30'
                                   : 'bg-gradient-to-r from-brand-500 via-indigo-500 to-purple-500 shadow-sm shadow-brand-500/30'
-                              }`}
+                                }`}
                               style={{ width: `${Math.min(pct, 100)}%` }}
                             />
                           </div>
@@ -743,13 +759,12 @@ const Dashboard = ({ setActiveTab }) => {
                             return (
                               <div
                                 key={d.key}
-                                className={`flex-1 text-center py-1 px-0.5 rounded-lg border text-[9px] font-bold transition-all ${
-                                  dayCount === 0
-                                    ? 'bg-slate-100/50 dark:bg-slate-900/40 border-slate-200/30 dark:border-slate-800/30 text-slate-400'
-                                    : dayCount >= 4
+                                className={`flex-1 text-center py-1 px-0.5 rounded-lg border text-[9px] font-bold transition-all ${dayCount === 0
+                                  ? 'bg-slate-100/50 dark:bg-slate-900/40 border-slate-200/30 dark:border-slate-800/30 text-slate-400'
+                                  : dayCount >= 4
                                     ? 'bg-brand-500/20 dark:bg-brand-500/30 border-brand-500/35 text-brand-700 dark:text-brand-300 font-black'
                                     : 'bg-slate-200/50 dark:bg-slate-800/60 border-slate-300/40 dark:border-slate-700/40 text-slate-700 dark:text-slate-300'
-                                }`}
+                                  }`}
                                 title={`${d.key}: ${dayCount} period${dayCount !== 1 ? 's' : ''}`}
                               >
                                 <div className="text-[8px] uppercase tracking-tighter opacity-70 mb-0.5">{d.label}</div>
@@ -949,11 +964,10 @@ const Dashboard = ({ setActiveTab }) => {
                               <button
                                 key={shift}
                                 onClick={() => setShiftPreference(shift)}
-                                className={`py-1.5 px-2 rounded-xl text-[10px] font-bold transition-all ${
-                                  shiftPreference === shift
-                                    ? 'bg-brand-500 text-white shadow-sm shadow-brand-500/30'
-                                    : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60'
-                                }`}
+                                className={`py-1.5 px-2 rounded-xl text-[10px] font-bold transition-all ${shiftPreference === shift
+                                  ? 'bg-brand-500 text-white shadow-sm shadow-brand-500/30'
+                                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60'
+                                  }`}
                               >
                                 {shift}
                               </button>
@@ -1105,11 +1119,14 @@ const Dashboard = ({ setActiveTab }) => {
           }));
         }
 
-        // Apply search filtration
+        // Apply search filtration (ignoring hyphens/spaces so e.g. "fsh 1" matches "FSH - 1 - 301")
+        const qLower = modalSearch.toLowerCase();
+        const qNorm = qLower.replace(/[^a-z0-9]/g, '');
         const filteredItems = items.filter(item =>
-          Object.values(item).some(val =>
-            String(val).toLowerCase().includes(modalSearch.toLowerCase())
-          )
+          Object.values(item).some(val => {
+            const s = String(val).toLowerCase();
+            return s.includes(qLower) || (qNorm && s.replace(/[^a-z0-9]/g, '').includes(qNorm));
+          })
         );
 
         return (

@@ -5,6 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Any, Optional, Union
+from collections import defaultdict
 import datetime
 
 from backend.app.core.database import get_db
@@ -45,6 +46,40 @@ async def generate_timetable(
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["message"])
     return result
+
+
+@router.post("/readiness")
+async def check_timetable_readiness(
+    semester: int = 1,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    from backend.app.core.solver import assess_timetable_readiness
+    return await assess_timetable_readiness(db, semester=semester)
+
+
+@router.post("/validate")
+async def validate_active_timetables(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    from backend.app.core.solver import validate_timetable_invariants
+    return await validate_timetable_invariants(db)
+
+
+@router.get("/metrics")
+async def get_timetable_metrics(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    from backend.app.core.solver import validate_timetable_invariants
+    active_tts = (await db.execute(select(Timetable).where(Timetable.is_active == True))).scalars().all()
+    inv = await validate_timetable_invariants(db)
+    return {
+        "active_timetables": len(active_tts),
+        "published_timetables": sum(1 for t in active_tts if t.is_published),
+        "validation": inv,
+    }
 
 @router.get("/public/staff")
 async def get_public_staff(db: AsyncSession = Depends(get_db)):
@@ -112,6 +147,11 @@ async def get_public_sections(db: AsyncSession = Depends(get_db)):
             email = f"student.{sec_clean}@college.edu"
             u_res = await db.execute(select(User).where(User.email == email))
             user = u_res.scalar_one_or_none()
+            if user:
+                existing_stud = (await db.execute(select(Student).where(Student.user_id == user.id))).scalar_one_or_none()
+                if existing_stud and existing_stud.section_id != sec.id:
+                    email = f"student.{sec_clean}.{sec.id}@college.edu"
+                    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
             if not user:
                 user = User(
                     email=email,
@@ -121,14 +161,16 @@ async def get_public_sections(db: AsyncSession = Depends(get_db)):
                 db.add(user)
                 await db.flush()
             if not student:
-                student = Student(
-                    user_id=user.id,
-                    register_number=f"REG2026{sec.id:04d}",
-                    section_id=sec.id,
-                    semester=sec.semester or 1,
-                    academic_year="2026-2027"
-                )
-                db.add(student)
+                existing_stud_by_uid = (await db.execute(select(Student).where(Student.user_id == user.id))).scalar_one_or_none()
+                if not existing_stud_by_uid:
+                    student = Student(
+                        user_id=user.id,
+                        register_number=f"REG2026{sec.id:04d}",
+                        section_id=sec.id,
+                        semester=sec.semester or 1,
+                        academic_year="2026-2027"
+                    )
+                    db.add(student)
             else:
                 student.user_id = user.id
             need_commit = True
@@ -496,6 +538,7 @@ async def get_section_timetable(
             "room_number": classroom.room_number if classroom else "Online",
             "is_substituted": is_sub,
             "original_staff_name": orig_name,
+            "session_type": getattr(detail, 'session_type', None) or "Theory",
             "is_manual": getattr(detail, 'is_manual', False)
         })
 
@@ -555,6 +598,7 @@ async def get_staff_timetable(
             "subject_name": subject.name if subject else "Unknown",
             "subject_code": subject.code if subject else "",
             "room_number": classroom.room_number if classroom else "Online",
+            "session_type": getattr(d, 'session_type', None) or "Theory",
             "is_manual": getattr(d, 'is_manual', False)
         })
 
@@ -585,6 +629,7 @@ async def get_staff_timetable(
             "subject_name": subject.name if subject else "Unknown",
             "subject_code": subject.code if subject else "",
             "room_number": classroom.room_number if classroom else "Online",
+            "session_type": "Theory",
             "is_manual": True
         })
 
@@ -1234,7 +1279,7 @@ async def get_teacher_schedule_for_absence(
     staff_id: int,
     date: str,
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_admin)
+    current_user = Depends(get_current_staff)
 ):
     try:
         parsed_date = datetime.datetime.strptime(date, "%Y-%m-%d").date()
@@ -1290,10 +1335,22 @@ async def get_teacher_schedule_for_absence(
     all_subs_res = await db.execute(all_subs_stmt)
     all_date_subs = {sub.substitute_staff_id for sub in all_subs_res.scalars().all()}
 
-    # 5. Fetch all faculty members and their subject qualifications (competency pools)
+    # 5. Fetch all faculty members, their subject qualifications, and TeachingAllocation/SectionSubject pools
     all_staff_stmt = select(Staff).options(selectinload(Staff.subjects))
     all_staff_res = await db.execute(all_staff_stmt)
     all_staff = all_staff_res.scalars().all()
+
+    # Build subject-to-staff qualification map across all sections (handles College Excel imports)
+    from backend.app.models.models import TeachingAllocation
+    subject_staff_map = defaultdict(set)
+    all_ss_res = await db.execute(select(SectionSubject))
+    for ss_row in all_ss_res.scalars().all():
+        if ss_row.assigned_staff_id:
+            subject_staff_map[ss_row.subject_id].add(ss_row.assigned_staff_id)
+    all_ta_res = await db.execute(select(TeachingAllocation))
+    for ta_row in all_ta_res.scalars().all():
+        if ta_row.staff_id:
+            subject_staff_map[ta_row.subject_id].add(ta_row.staff_id)
 
     # Get active timetables details on this day of week to check other teachers' schedules
     all_details_stmt = (
@@ -1335,46 +1392,38 @@ async def get_teacher_schedule_for_absence(
         substitute_id = sub_record.substitute_staff_id if is_sub else None
         sub_id = sub_record.id if is_sub else None
 
-        # Determine recommendations for substitutes
-        candidates = []
+        # Determine recommendations for substitutes (subject-matched free staff first)
+        subject_candidates = []
+        free_candidates = []
         for st in all_staff:
             # Cannot substitute yourself
             if st.id == staff_id:
                 continue
-            # Check qualification: does teacher belong to competency pool or teach this subject code?
-            qualified = False
-            # Check subjects competency
-            for sub_comp in st.subjects:
-                if sub_comp.id == d.subject_id:
-                    qualified = True
-                    break
-            
-            if not qualified:
-                # Fallback: check if the staff is assigned to this section-subject
-                ss_stmt = select(SectionSubject).where(
-                    SectionSubject.section_id == d.timetable.section_id,
-                    SectionSubject.subject_id == d.subject_id,
-                    SectionSubject.assigned_staff_id == st.id
-                )
-                ss_res = await db.execute(ss_stmt)
-                if ss_res.scalar_one_or_none():
-                    qualified = True
-
-            if not qualified:
-                continue
 
             # Check availability: is the teacher free in this timeslot?
-            # 1) Not teaching their own classes
             is_teaching_own = occupied_schedule.get((st.id, d.timeslot_id), False)
-            # 2) Not already covering another substitution in this timeslot
             is_covering_sub = st.id in all_date_subs
-            
-            if not is_teaching_own and not is_covering_sub:
-                candidates.append({
-                    "id": st.id,
-                    "name": st.name,
-                    "sub_count": workload_map.get(st.id, 0)
-                })
+            if is_teaching_own or is_covering_sub:
+                continue
+
+            # Check subject qualification via Staff.subjects, SectionSubject, or TeachingAllocation
+            qualified = any(sub_comp.id == d.subject_id for sub_comp in st.subjects) or (
+                st.id in subject_staff_map.get(d.subject_id, set())
+            )
+            entry = {
+                "id": st.id,
+                "name": st.name,
+                "sub_count": workload_map.get(st.id, 0),
+                "match_type": "Subject Match" if qualified else "Available Free Faculty"
+            }
+            if qualified:
+                subject_candidates.append(entry)
+            else:
+                free_candidates.append(entry)
+
+        subject_candidates.sort(key=lambda c: c["sub_count"])
+        free_candidates.sort(key=lambda c: c["sub_count"])
+        candidates = subject_candidates if subject_candidates else free_candidates
 
         response_data.append({
             "timetable_detail_id": d.id,
@@ -1399,8 +1448,12 @@ async def get_teacher_schedule_for_absence(
 async def create_substitution(
     req: SubstitutionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_admin)
+    current_user = Depends(get_current_staff)
 ):
+    if current_user.role == "Staff":
+        own_staff = (await db.execute(select(Staff).where(Staff.user_id == current_user.id))).scalar_one_or_none()
+        if not own_staff or own_staff.id != req.original_staff_id:
+            raise HTTPException(status_code=403, detail="Staff can only assign substitutes for their own schedule.")
     # Check if substitution already exists for this detail and date
     exist_stmt = select(Substitution).where(
         Substitution.date == req.date,
@@ -1466,13 +1519,17 @@ async def create_substitution(
 async def delete_substitution(
     sub_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_admin)
+    current_user = Depends(get_current_staff)
 ):
     stmt = select(Substitution).where(Substitution.id == sub_id)
     res = await db.execute(stmt)
     sub = res.scalar_one_or_none()
     if not sub:
         raise HTTPException(status_code=404, detail="Substitution not found.")
+    if current_user.role == "Staff":
+        own_staff = (await db.execute(select(Staff).where(Staff.user_id == current_user.id))).scalar_one_or_none()
+        if not own_staff or own_staff.id not in (sub.original_staff_id, sub.substitute_staff_id):
+            raise HTTPException(status_code=403, detail="Staff can only cancel substitutions for their own schedule.")
         
     await db.delete(sub)
     await db.commit()
@@ -1902,116 +1959,6 @@ async def get_master_timetable_matrix(
         })
 
     return matrix
-
-
-# ================= Feature 2: Smart Examination Schedule Generator =================
-class ExamGenPayload(BaseModel):
-    exam_type: str = "Mid-Term"  # Mid-Term or End-Semester
-    semester: int = 1
-    start_date: str  # YYYY-MM-DD
-
-@router.post("/generate-exam-schedule")
-async def generate_exam_schedule(
-    payload: ExamGenPayload,
-    db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_admin)
-):
-    """Auto-generate conflict-free exam timetable & classroom seating."""
-    from backend.app.models.models import Subject, Section, Classroom, ExamSchedule, SectionSubject
-    from sqlalchemy import select, delete
-
-    # Wipe previous exam schedules for this exam_type
-    await db.execute(delete(ExamSchedule).where(ExamSchedule.exam_type == payload.exam_type))
-
-    # Fetch subjects for this semester
-    subjs_res = await db.execute(select(Subject).where(Subject.semester == payload.semester))
-    subjects = subjs_res.scalars().all()
-
-    if not subjects:
-        raise HTTPException(status_code=400, detail="No subjects found for this semester.")
-
-    # Fetch sections for this semester
-    secs_res = await db.execute(select(Section).where(Section.semester == payload.semester))
-    sections = secs_res.scalars().all()
-
-    # Fetch available classrooms
-    rooms_res = await db.execute(select(Classroom).where(Classroom.is_available == True))
-    rooms = rooms_res.scalars().all()
-
-    try:
-        base_dt = datetime.datetime.strptime(payload.start_date, "%Y-%m-%d").date()
-    except Exception:
-        base_dt = datetime.date.today()
-
-    created_schedules = []
-    sessions = ["Morning (09:30 - 12:30)", "Afternoon (01:30 - 04:30)"]
-
-    for idx, subj in enumerate(subjects):
-        # 1 exam day per subject
-        exam_date_str = (base_dt + datetime.timedelta(days=(idx * 2))).strftime("%Y-%m-%d")
-        session_time = sessions[idx % 2]
-
-        for sec_idx, sec in enumerate(sections):
-            assigned_room = rooms[(sec_idx + idx) % len(rooms)] if rooms else None
-
-            ex = ExamSchedule(
-                exam_type=payload.exam_type,
-                subject_id=subj.id,
-                section_id=sec.id,
-                exam_date=exam_date_str,
-                session_time=session_time,
-                classroom_id=assigned_room.id if assigned_room else None
-            )
-            db.add(ex)
-            created_schedules.append({
-                "subject_code": subj.code,
-                "subject_name": subj.name,
-                "section_name": sec.name,
-                "exam_date": exam_date_str,
-                "session_time": session_time,
-                "room_number": assigned_room.room_number if assigned_room else "Hall A"
-            })
-
-    await db.commit()
-    return {
-        "message": f"Exam schedule generated successfully for {len(subjects)} subjects across {len(sections)} sections.",
-        "total_exams": len(created_schedules),
-        "schedules": created_schedules
-    }
-
-@router.get("/exam-schedules")
-async def get_exam_schedules(
-    db: AsyncSession = Depends(get_db),
-    current_user = Depends(get_current_user)
-):
-    from backend.app.models.models import ExamSchedule
-    from sqlalchemy import select
-
-    stmt = (
-        select(ExamSchedule)
-        .options(
-            selectinload(ExamSchedule.subject),
-            selectinload(ExamSchedule.section),
-            selectinload(ExamSchedule.classroom)
-        )
-        .order_by(ExamSchedule.exam_date)
-    )
-    res = await db.execute(stmt)
-    schedules = res.scalars().all()
-
-    out = []
-    for s in schedules:
-        out.append({
-            "id": s.id,
-            "exam_type": s.exam_type,
-            "exam_date": s.exam_date,
-            "session_time": s.session_time,
-            "subject_code": s.subject.code if s.subject else "",
-            "subject_name": s.subject.name if s.subject else "",
-            "section_name": s.section.name if s.section else "",
-            "room_number": s.classroom.room_number if s.classroom else "Hall A"
-        })
-    return out
 
 
 # ================= Feature 3: Campus Broadcast Bulletins =================
@@ -2495,9 +2442,9 @@ async def get_live_campus_occupancy(
     organized by campus building floor for the interactive Live Campus Floor Map.
     """
     from backend.app.models.models import Classroom, AcademicCalendarEvent
-    from backend.app.core.day_order import get_day_order_info
+    from backend.app.core.day_order import get_day_order_info, ist_now
 
-    now = datetime.datetime.now()
+    now = ist_now()
     today_str = now.strftime("%Y-%m-%d")
     current_time = now.time()
 
@@ -2515,29 +2462,26 @@ async def get_live_campus_occupancy(
     ts_res = await db.execute(select(TimeSlot).where(TimeSlot.day_of_week == target_day, TimeSlot.slot_type == "Regular").order_by(TimeSlot.start_time))
     timeslots = ts_res.scalars().all()
 
-    # Find active timeslot (or nearest current period)
+    # Find active timeslot strictly within current time (no fallback when outside college hours or on holiday)
     active_ts = None
     time_remaining_mins = 0
-    for ts in timeslots:
-        if ts.start_time <= current_time <= ts.end_time:
-            active_ts = ts
-            # Calculate time remaining
-            end_dt = datetime.datetime.combine(now.date(), ts.end_time)
-            time_remaining_mins = max(1, int((end_dt - now).total_seconds() / 60))
-            break
+    if not do_info["is_holiday"]:
+        for ts in timeslots:
+            if ts.start_time <= current_time <= ts.end_time:
+                active_ts = ts
+                end_dt = datetime.datetime.combine(now.date(), ts.end_time, tzinfo=now.tzinfo)
+                time_remaining_mins = max(1, int((end_dt - now).total_seconds() / 60))
+                break
 
-    # If no active slot currently (e.g. before/after college or during break), take the first regular slot as reference
-    reference_ts = active_ts or (timeslots[0] if timeslots else None)
-
-    # Active timetable details for reference timeslot
+    # Only report rooms as occupied when a regular class period is actually in session right now
     occupied_rooms = {}
-    if reference_ts:
+    if active_ts:
         details_stmt = (
             select(TimetableDetail)
             .join(Timetable, TimetableDetail.timetable_id == Timetable.id)
             .where(
                 Timetable.is_active == True,
-                TimetableDetail.timeslot_id == reference_ts.id
+                TimetableDetail.timeslot_id == active_ts.id
             )
             .options(
                 selectinload(TimetableDetail.subject),
@@ -2553,10 +2497,10 @@ async def get_live_campus_occupancy(
 
     # Substitutions on this date
     sub_map = {}
-    if reference_ts:
+    if active_ts:
         sub_res = await db.execute(
             select(Substitution)
-            .where(Substitution.date == today_str, Substitution.timeslot_id == reference_ts.id)
+            .where(Substitution.date == today_str, Substitution.timeslot_id == active_ts.id)
             .options(selectinload(Substitution.substitute_staff))
         )
         for s in sub_res.scalars().all():
@@ -2639,8 +2583,8 @@ async def get_live_campus_occupancy(
                 "staff": staff_display,
                 "is_substituted": is_substituted,
                 "section": occupant_detail.timetable.section.name if occupant_detail.timetable and occupant_detail.timetable.section else "General",
-                "time_remaining_minutes": time_remaining_mins if active_ts else 45,
-                "period": reference_ts.period_number if reference_ts else 1
+                "time_remaining_minutes": time_remaining_mins if active_ts else 0,
+                "period": active_ts.period_number if active_ts else None
             }
         else:
             room_data = {
@@ -2659,7 +2603,7 @@ async def get_live_campus_occupancy(
                 "staff": None,
                 "section": None,
                 "time_remaining_minutes": 0,
-                "period": reference_ts.period_number if reference_ts else 1
+                "period": active_ts.period_number if active_ts else None
             }
 
         grouped_floors[floor_name].append(room_data)
@@ -2674,13 +2618,23 @@ async def get_live_campus_occupancy(
         for f_name, rooms in grouped_floors.items()
     ]
 
+    active_hour_label = None
+    if active_ts:
+        hr_num = active_ts.period_number if active_ts.period_number < 4 else active_ts.period_number - 1
+        active_hour_label = f"Hour {hr_num}"
+
     return {
         "date": today_str,
         "day_order": target_day,
         "is_holiday": do_info["is_holiday"],
         "is_live_period": active_ts is not None,
-        "active_period": reference_ts.period_number if reference_ts else 1,
-        "active_time_range": f"{reference_ts.start_time.strftime('%H:%M')} - {reference_ts.end_time.strftime('%H:%M')}" if reference_ts else "College Hours",
+        "active_period": active_ts.period_number if active_ts else None,
+        "active_hour_label": active_hour_label,
+        "active_time_range": (
+            f"{active_ts.start_time.strftime('%H:%M')} - {active_ts.end_time.strftime('%H:%M')}"
+            if active_ts
+            else ("Holiday" if do_info["is_holiday"] else "Outside College Hours (08:15 - 12:30)")
+        ),
         "total_rooms": total_rooms,
         "occupied_rooms": occupied_count,
         "vacant_rooms": total_rooms - occupied_count,

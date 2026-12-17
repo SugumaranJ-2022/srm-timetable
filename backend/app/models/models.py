@@ -240,6 +240,7 @@ class TimetableDetail(Base):
     subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
     staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False)
     classroom_id = Column(Integer, ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True)  # Nullable for Online
+    session_type = Column(String(20), default="Theory")  # Theory or Practical
     is_manual = Column(Boolean, default=False)
 
     # Relationships
@@ -305,22 +306,6 @@ class Broadcast(Base):
     priority = Column(String(20), default="Normal")  # High, Normal, Urgent
     target_role = Column(String(50), default="All")  # All, Staff, Student
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-
-
-class ExamSchedule(Base):
-    __tablename__ = "exam_schedules"
-
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    exam_type = Column(String(50), nullable=False)  # Mid-Term, End-Semester
-    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
-    section_id = Column(Integer, ForeignKey("sections.id", ondelete="CASCADE"), nullable=False)
-    exam_date = Column(String(50), nullable=False)
-    session_time = Column(String(50), nullable=False)  # Morning (09:30 - 12:30), Afternoon (01:30 - 04:30)
-    classroom_id = Column(Integer, ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True)
-
-    subject = relationship("Subject")
-    section = relationship("Section")
-    classroom = relationship("Classroom")
 
 
 class SecurityAuditLog(Base):
@@ -504,6 +489,7 @@ class FacultyLeaveRequest(Base):
     start_date = Column(String(20), nullable=False)  # YYYY-MM-DD
     end_date = Column(String(20), nullable=False)    # YYYY-MM-DD
     leave_type = Column(String(50), default="Casual")  # Casual, Medical, OnDuty, Academic
+    period_numbers = Column(String(100), nullable=True)  # e.g. "1,2" or "All"
     reason = Column(String(500), nullable=False)
     status = Column(String(30), default="Pending", index=True)  # Pending, Approved, Rejected, Cancelled
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -538,73 +524,6 @@ class RoomReservation(Base):
     classroom = relationship("Classroom")
     timeslot = relationship("TimeSlot")
     reserved_by = relationship("User")
-
-
-# ==============================================================================
-# ADVANCED EXAMINATION MANAGEMENT
-# ==============================================================================
-
-class ExaminationSession(Base):
-    __tablename__ = "examination_sessions"
-
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    title = Column(String(100), nullable=False)  # e.g., "End Semester Examination Nov 2026"
-    exam_type = Column(String(50), default="End-Semester")  # Mid-Term, Model, End-Semester
-    academic_year = Column(String(20), nullable=False)
-    semester = Column(Integer, nullable=False)
-    start_date = Column(String(20), nullable=False)
-    end_date = Column(String(20), nullable=False)
-    status = Column(String(30), default="Scheduled")  # Draft, Scheduled, InProgress, Completed
-
-    # Relationships
-    rooms = relationship("ExaminationRoom", back_populates="session", cascade="all, delete-orphan")
-
-
-class ExaminationRoom(Base):
-    __tablename__ = "examination_rooms"
-
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    session_id = Column(Integer, ForeignKey("examination_sessions.id", ondelete="CASCADE"), nullable=False)
-    classroom_id = Column(Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False)
-    date = Column(String(20), nullable=False)
-    session_time = Column(String(50), nullable=False)  # Morning (09:30 - 12:30), Afternoon (01:30 - 04:30)
-    capacity = Column(Integer, nullable=False)
-    allocated_count = Column(Integer, default=0)
-
-    # Relationships
-    session = relationship("ExaminationSession", back_populates="rooms")
-    classroom = relationship("Classroom")
-    seatings = relationship("ExaminationSeating", back_populates="exam_room", cascade="all, delete-orphan")
-    invigilators = relationship("ExaminationInvigilator", back_populates="exam_room", cascade="all, delete-orphan")
-
-
-class ExaminationSeating(Base):
-    __tablename__ = "examination_seating"
-
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    exam_room_id = Column(Integer, ForeignKey("examination_rooms.id", ondelete="CASCADE"), nullable=False)
-    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False)
-    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
-    seat_number = Column(String(20), nullable=False)  # e.g., "R1-S01"
-    hall_ticket_number = Column(String(50), nullable=True)
-
-    # Relationships
-    exam_room = relationship("ExaminationRoom", back_populates="seatings")
-    student = relationship("Student")
-    subject = relationship("Subject")
-
-
-class ExaminationInvigilator(Base):
-    __tablename__ = "examination_invigilators"
-
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    exam_room_id = Column(Integer, ForeignKey("examination_rooms.id", ondelete="CASCADE"), nullable=False)
-    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False)
-    role = Column(String(50), default="Invigilator")  # ChiefInvigilator, Invigilator, ReliefInvigilator
-
-    # Relationships
-    exam_room = relationship("ExaminationRoom", back_populates="invigilators")
-    staff = relationship("Staff")
 
 
 # ==============================================================================
@@ -728,6 +647,43 @@ class AIAssistantMessage(Base):
 
     # Relationships
     conversation = relationship("AIAssistantConversation", back_populates="messages")
+
+
+class ImportBatch(Base):
+    __tablename__ = "import_batches"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    filename = Column(String(255), nullable=False)
+    file_hash = Column(String(64), nullable=False, index=True)
+    academic_year = Column(String(50), nullable=True)
+    semester_label = Column(String(50), nullable=True)
+    mode = Column(String(30), default="sample")  # sample | production
+    total_faculty = Column(Integer, default=0)
+    total_classrooms = Column(Integer, default=0)
+    total_sections = Column(Integer, default=0)
+    total_allocations = Column(Integer, default=0)
+    summary_json = Column(Text, nullable=True)
+    validation_json = Column(Text, nullable=True)
+    uploaded_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class TeachingAllocation(Base):
+    __tablename__ = "teaching_allocations"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    import_batch_id = Column(Integer, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True, index=True)
+    section_id = Column(Integer, ForeignKey("sections.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    theory_hours = Column(Integer, default=0)
+    practical_hours = Column(Integer, default=0)
+    total_hours = Column(Integer, default=0)
+    source_sheet = Column(String(100), nullable=True)
+    source_row = Column(Integer, nullable=True)
+    is_elective = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
 
 
 

@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import time
 from collections import defaultdict
 # pyrefly: ignore [missing-import]
 from ortools.sat.python import cp_model
@@ -7,10 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.models import (
     Section, Subject, Staff, Classroom, TimeSlot,
-    SectionSubject, Timetable, TimetableDetail, PreAllocatedSlot, AcademicProgram
+    SectionSubject, TeachingAllocation, Timetable, TimetableDetail, PreAllocatedSlot, AcademicProgram
 )
 
 logger = logging.getLogger(__name__)
+_GENERATION_LOCK = asyncio.Lock()
 
 class StopAfterFirstSolution(cp_model.CpSolverSolutionCallback):
     def __init__(self):
@@ -66,6 +69,139 @@ def distribute_slots_hamilton(items_with_weights, total_slots):
             allocations[quotas[i][0]] += 1
         return allocations
 
+async def assess_timetable_readiness(db: AsyncSession, semester: int = 1) -> dict:
+    """
+    Pre-generation Timetable Readiness Engine.
+    Calculates per-section required/available/remaining periods, detects resource deficits,
+    and returns READY, READY_WITH_WARNINGS, PARTIAL_DATA, INSUFFICIENT_RESOURCES, or INFEASIBLE.
+    """
+    sections = (await db.execute(select(Section).where(Section.semester == semester).order_by(Section.id))).scalars().all()
+    classrooms = (await db.execute(select(Classroom).where(Classroom.is_available == True))).scalars().all()
+    timeslots = (await db.execute(select(TimeSlot))).scalars().all()
+    regular_count = len([t for t in timeslots if t.slot_type == "Regular"])
+    sec_subs = (await db.execute(select(SectionSubject))).scalars().all()
+    subjects = {s.id: s for s in (await db.execute(select(Subject))).scalars().all()}
+    staff_dict = {st.id: st for st in (await db.execute(select(Staff))).scalars().all()}
+
+    sec_sub_map = defaultdict(list)
+    staff_load = defaultdict(int)
+    for ss in sec_subs:
+        sec_sub_map[ss.section_id].append(ss)
+        sub = subjects.get(ss.subject_id)
+        if sub and ss.assigned_staff_id:
+            staff_load[ss.assigned_staff_id] += sub.credits
+
+    sections_summary = []
+    missing_classroom_sections = []
+    sections_without_subjects = []
+    overloaded_sections = []
+    partial_sections = []
+
+    for sec in sections:
+        ss_list = sec_sub_map.get(sec.id, [])
+        req_periods = sum(subjects[ss.subject_id].credits for ss in ss_list if ss.subject_id in subjects)
+        rem_free = max(0, regular_count - req_periods)
+        if req_periods == 0:
+            sections_without_subjects.append(sec.name)
+        elif req_periods < regular_count:
+            partial_sections.append(sec.name)
+        elif req_periods > regular_count:
+            overloaded_sections.append(sec.name)
+        if sec.classroom_id is None and req_periods > 0:
+            missing_classroom_sections.append(sec.name)
+
+        sections_summary.append({
+            "section_id": sec.id,
+            "section_name": sec.name,
+            "required_periods": req_periods,
+            "available_periods": regular_count,
+            "remaining_free_periods": rem_free,
+            "has_homeroom": sec.classroom_id is not None,
+        })
+
+    overloaded_staff = [
+        {"staff_id": sid, "name": staff_dict[sid].name, "assigned_hours": hrs, "available_slots": regular_count}
+        for sid, hrs in staff_load.items()
+        if sid in staff_dict and hrs > regular_count
+    ]
+
+    if not sections or regular_count == 0 or not classrooms:
+        status_label = "INSUFFICIENT_RESOURCES"
+    elif overloaded_sections or overloaded_staff:
+        status_label = "INFEASIBLE"
+    elif partial_sections or sections_without_subjects:
+        status_label = "PARTIAL_DATA"
+    elif missing_classroom_sections:
+        status_label = "READY_WITH_WARNINGS"
+    else:
+        status_label = "READY"
+
+    return {
+        "readiness_status": status_label,
+        "cycle_teaching_periods": regular_count,
+        "total_sections": len(sections),
+        "total_classrooms": len(classrooms),
+        "sections_without_subjects": sections_without_subjects,
+        "partial_sections": partial_sections,
+        "missing_classroom_sections": missing_classroom_sections,
+        "overloaded_sections": overloaded_sections,
+        "overloaded_staff": overloaded_staff,
+        "sections_summary": sections_summary,
+    }
+
+
+async def validate_timetable_invariants(
+    db: AsyncSession,
+    section_ids: list[int] | None = None
+) -> dict:
+    """
+    Independent post-generation conflict-validation service.
+    Verifies staff exclusivity, room exclusivity, and pre-allocated slot integrity.
+    """
+    stmt = (
+        select(TimetableDetail, Timetable.section_id)
+        .join(Timetable, TimetableDetail.timetable_id == Timetable.id)
+        .where(Timetable.is_active == True)
+    )
+    rows = (await db.execute(stmt)).all()
+
+    staff_slots = defaultdict(list)
+    room_slots = defaultdict(list)
+    detail_map = {}
+
+    for detail, sec_id in rows:
+        detail_map[(sec_id, detail.timeslot_id)] = detail
+        if detail.staff_id and detail.timeslot_id:
+            staff_slots[(detail.staff_id, detail.timeslot_id)].append(sec_id)
+        if detail.classroom_id and detail.timeslot_id:
+            room_slots[(detail.classroom_id, detail.timeslot_id)].append(sec_id)
+
+    target_set = set(section_ids) if section_ids else None
+    violations = []
+
+    for (stf_id, ts_id), secs in staff_slots.items():
+        if len(secs) > 1 and (target_set is None or any(s in target_set for s in secs)):
+            violations.append(f"Staff {stf_id} double-booked at timeslot {ts_id} across sections {secs}")
+
+    for (room_id, ts_id), secs in room_slots.items():
+        if len(secs) > 1 and (target_set is None or any(s in target_set for s in secs)):
+            violations.append(f"Classroom {room_id} double-booked at timeslot {ts_id} across sections {secs}")
+
+    pre_stmt = select(PreAllocatedSlot)
+    if section_ids:
+        pre_stmt = pre_stmt.where(PreAllocatedSlot.section_id.in_(section_ids))
+    for ps in (await db.execute(pre_stmt)).scalars().all():
+        d = detail_map.get((ps.section_id, ps.timeslot_id))
+        if not d or d.subject_id != ps.subject_id:
+            violations.append(f"Pre-allocated slot missing for section {ps.section_id} at timeslot {ps.timeslot_id}")
+
+    return {
+        "valid": len(violations) == 0,
+        "hard_constraint_violations": len(violations),
+        "violations": violations
+    }
+
+
 async def generate_timetable_csp(
     db: AsyncSession,
     academic_year: str,
@@ -73,7 +209,40 @@ async def generate_timetable_csp(
     scope: str = "ALL",
     department_id: int | None = None,
     program_id: int | None = None,
-    section_id: int | None = None
+    section_id: int | None = None,
+    max_time_seconds: float = 30.0,
+    num_workers: int | None = None,
+    random_seed: int | None = 42
+) -> dict:
+    """
+    Concurrency-safe wrapper around the CP-SAT timetable solver.
+    """
+    async with _GENERATION_LOCK:
+        return await _generate_timetable_csp_impl(
+            db=db,
+            academic_year=academic_year,
+            semester=semester,
+            scope=scope,
+            department_id=department_id,
+            program_id=program_id,
+            section_id=section_id,
+            max_time_seconds=max_time_seconds,
+            num_workers=num_workers,
+            random_seed=random_seed
+        )
+
+
+async def _generate_timetable_csp_impl(
+    db: AsyncSession,
+    academic_year: str,
+    semester: int,
+    scope: str = "ALL",
+    department_id: int | None = None,
+    program_id: int | None = None,
+    section_id: int | None = None,
+    max_time_seconds: float = 30.0,
+    num_workers: int | None = None,
+    random_seed: int | None = 42
 ) -> dict:
     """
     Generates a conflict-free timetable for sections in the given academic year and semester
@@ -174,11 +343,31 @@ async def generate_timetable_csp(
     for ss in section_subjects:
         sec_sub_map[ss.section_id].append(ss)
 
+    sections_without_subjects = [s.name for s in sections if not sec_sub_map.get(s.id)]
+    sections = [s for s in sections if sec_sub_map.get(s.id)]
+    if not sections:
+        return {
+            "success": False,
+            "status": "REQUIRES_DATA",
+            "message": "No sections have assigned subjects to schedule.",
+            "sections_without_subjects": sections_without_subjects
+        }
+    section_ids = [s.id for s in sections]
+
     # Load subjects for quick lookup - sorted by ID
     result_subjects = await db.execute(
         select(Subject).where(Subject.id.in_([ss.subject_id for ss in section_subjects])).order_by(Subject.id)
     )
     subjects_dict = {sub.id: sub for sub in result_subjects.scalars().all()}
+
+    # Load TeachingAllocation theory/practical split per (section_id, subject_id)
+    alloc_res = await db.execute(
+        select(TeachingAllocation).where(TeachingAllocation.section_id.in_(section_ids))
+    )
+    alloc_hours_map = defaultdict(lambda: {"theory": 0, "practical": 0})
+    for ta in alloc_res.scalars().all():
+        alloc_hours_map[(ta.section_id, ta.subject_id)]["theory"] += int(ta.theory_hours or 0)
+        alloc_hours_map[(ta.section_id, ta.subject_id)]["practical"] += int(ta.practical_hours or 0)
 
     # Initialize CP-SAT Model
     model = cp_model.CpModel()
@@ -454,7 +643,20 @@ async def generate_timetable_csp(
                 model.Add(sum(theory_vars) + sum(lab_vars) == num_pre)
             else:
                 target_periods = targets.get(ss.subject_id, sub.credits)
-                if sub.is_project:
+                ta_split = alloc_hours_map.get((s.id, ss.subject_id))
+                if ta_split and (ta_split["theory"] + ta_split["practical"]) > 0:
+                    th_hrs = ta_split["theory"]
+                    pr_hrs = ta_split["practical"]
+                    tot_hrs = th_hrs + pr_hrs
+                    if target_periods == tot_hrs:
+                        model.Add(sum(theory_vars) == th_hrs)
+                        model.Add(sum(lab_vars) == pr_hrs)
+                    else:
+                        pr_tgt = min(target_periods, round(target_periods * pr_hrs / tot_hrs))
+                        th_tgt = target_periods - pr_tgt
+                        model.Add(sum(theory_vars) == th_tgt)
+                        model.Add(sum(lab_vars) == pr_tgt)
+                elif sub.is_project:
                     model.Add(sum(theory_vars) == target_periods)
                     model.Add(sum(lab_vars) == 0)
                 elif sub.credits <= 4:
@@ -503,8 +705,12 @@ async def generate_timetable_csp(
                     if s.enable_daily_coverage and can_require_daily_coverage:
                         # Rule 8: Subjects with 5+ periods appear at least once every day
                         model.Add(sum(day_sub_vars) >= 1)
-                    else:
+                    elif tgt_p <= len(day_groups):
                         model.AddAtMostOne(day_sub_vars)
+                    else:
+                        # Subjects with > 5 periods/week (e.g. 6 or 8 hrs Theory+Practical) need > 1 period on some days
+                        import math
+                        model.Add(sum(day_sub_vars) <= math.ceil(tgt_p / len(day_groups)))
                 elif not sub.is_project:
                     if tgt_p <= len(day_groups):
                         model.AddAtMostOne(day_sub_vars)
@@ -618,17 +824,22 @@ async def generate_timetable_csp(
         sum(project_position_penalties) * 3
     )
 
-    # 5. Run Solver - Configured with safe thread count to prevent cloud resource throttling, OOM kills, and 502 Bad Gateway timeouts
+    # 5. Run Solver off the FastAPI event loop
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 30.0
-    
+    solver.parameters.max_time_in_seconds = max(1.0, float(max_time_seconds))
+
     import os
     cpu_count = os.cpu_count() or 1
-    solver.parameters.num_search_workers = min(4, cpu_count)
-    
+    solver.parameters.num_search_workers = num_workers if num_workers and num_workers > 0 else min(4, cpu_count)
+    if random_seed is not None:
+        solver.parameters.random_seed = int(random_seed)
+
     solver.parameters.interleave_search = True
-    status = solver.Solve(model)
-    print("SOLVER STATUS NAME:", solver.StatusName(status))
+    t_start = time.perf_counter()
+    status = await asyncio.to_thread(solver.Solve, model)
+    execution_time_seconds = round(time.perf_counter() - t_start, 3)
+    status_name = solver.StatusName(status)
+    logger.info("CP-SAT solver finished with status=%s in %.3fs", status_name, execution_time_seconds)
 
     has_solution = status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
     if not has_solution and status == cp_model.UNKNOWN:
@@ -690,12 +901,17 @@ async def generate_timetable_csp(
                     pre_stf = next((ps.staff_id for ps in pre_allocated_slots if ps.section_id == s.id and ps.timeslot_id == t.id and ps.staff_id is not None), None)
                     eff_staff_id = pre_stf if pre_stf is not None else ss.assigned_staff_id
                     
+                    is_practical = (
+                        (s.id, t.id, scheduled_sub_id) in X_lab
+                        and solver.Value(X_lab[(s.id, t.id, scheduled_sub_id)]) == 1
+                    )
                     detail = TimetableDetail(
                         timetable_id=timetable.id,
                         timeslot_id=t.id,
                         subject_id=scheduled_sub_id,
                         staff_id=eff_staff_id,
                         classroom_id=assigned_room_id,
+                        session_type="Practical" if is_practical else "Theory",
                         is_manual=is_man
                     )
                     db.add(detail)
@@ -768,12 +984,69 @@ async def generate_timetable_csp(
             if project_days_count == len(configured_project_days):
                 metrics["project_cadence_compliance"] += 1
 
+        await db.flush()
+        validation = await validate_timetable_invariants(db, section_ids=section_ids)
+
+        obj_val = float(solver.ObjectiveValue()) if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else 0.0
+        best_bound = float(solver.BestObjectiveBound()) if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else 0.0
+        opt_gap = round(abs(obj_val - best_bound) / max(1.0, abs(obj_val)), 4) if obj_val else 0.0
+
+        regular_slots_count = len([t for t in timeslots if t.slot_type == "Regular"])
+        total_room_capacity_slots = max(1, len(classrooms) * regular_slots_count)
+        used_room_slots = sum(
+            1 for s in sections for t in timeslots if t.slot_type == "Regular"
+            for r in classrooms if (s.id, t.id, r.id) in Y and solver.Value(Y[(s.id, t.id, r.id)]) == 1
+        )
+        soft_violations = (
+            sum(int(solver.Value(v)) for v in staff_overload_penalties) +
+            sum(int(solver.Value(v)) for v in day_penalties) +
+            total_gaps +
+            sum(int(solver.Value(v)) for v in project_position_penalties)
+        )
+
+        required_workload = sum(
+            targets_per_section.get(s.id, {}).get(ss.subject_id, subjects_dict[ss.subject_id].credits)
+            for s in sections for ss in sec_sub_map[s.id] if ss.subject_id in subjects_dict
+        )
+        scheduled_workload = sum(
+            1 for s in sections for t in timeslots if t.slot_type != "Break"
+            for ss in sec_sub_map[s.id] if (s.id, t.id, ss.subject_id) in X and solver.Value(X[(s.id, t.id, ss.subject_id)]) == 1
+        )
+        unscheduled_workload = max(0, required_workload - scheduled_workload)
+        workload_completion_pct = round((scheduled_workload / required_workload) * 100, 2) if required_workload else 100.0
+
+        if sections_without_subjects or any(not s.enable_zero_free_periods for s in sections):
+            generation_status = "Partially Scheduled"
+        elif status == cp_model.OPTIMAL:
+            generation_status = "Fully Scheduled and Validated"
+        else:
+            generation_status = "Feasible — Optimization Not Proven"
+
+        metrics.update({
+            "execution_time_seconds": execution_time_seconds,
+            "solver_status": status_name,
+            "generation_status": generation_status,
+            "objective_score": round(obj_val, 2),
+            "best_objective_bound": round(best_bound, 2),
+            "optimality_gap": opt_gap,
+            "hard_constraint_violations": validation["hard_constraint_violations"],
+            "soft_constraint_violations": soft_violations,
+            "room_utilization_pct": round((used_room_slots / total_room_capacity_slots) * 100, 2),
+            "required_workload": required_workload,
+            "scheduled_workload": scheduled_workload,
+            "unscheduled_workload": unscheduled_workload,
+            "workload_completion_pct": workload_completion_pct,
+            "sections_without_subjects": sections_without_subjects,
+        })
+
         await db.commit()
         return {
             "success": True,
-            "status": solver.StatusName(status),
+            "status": status_name,
+            "generation_status": generation_status,
             "message": f"Successfully generated conflict-free timetables for {len(sections)} sections.",
             "timetables_count": len(saved_timetables),
+            "validation": validation,
             "metrics": metrics
         }
     else:
@@ -812,5 +1085,7 @@ async def generate_timetable_csp(
 
         return {
             "success": False,
+            "status": status_name,
+            "execution_time_seconds": execution_time_seconds,
             "message": diagnostic_msg
         }

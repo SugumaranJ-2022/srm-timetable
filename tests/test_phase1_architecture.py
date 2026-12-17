@@ -7,8 +7,7 @@ from backend.app.models.models import (
     User, Staff, Student, Department, Subject, Section, Classroom, TimeSlot,
     Timetable, TimetableDetail, TimetableVersion, TimetableChangeLog,
     ClassSession, AttendanceRecord, AttendanceCorrection, FacultyLeaveRequest,
-    RoomReservation, ExaminationSession, ExaminationRoom, ExaminationSeating,
-    ExaminationInvigilator, SyllabusUnit, SyllabusProgress, Assignment,
+    RoomReservation, SyllabusUnit, SyllabusProgress, Assignment,
     AssignmentSubmission, Notification, AIAssistantConversation, AIAssistantMessage,
     UserRole
 )
@@ -27,8 +26,7 @@ async def test_all_38_database_tables_exist():
         "classrooms", "timeslots", "timetables", "timetable_details",
         "timetable_versions", "timetable_change_logs", "class_sessions",
         "attendance_records", "attendance_corrections", "faculty_leave_requests",
-        "room_reservations", "examination_sessions", "examination_rooms",
-        "examination_seating", "examination_invigilators", "syllabus_units",
+        "room_reservations", "syllabus_units",
         "syllabus_progress", "assignments", "assignment_submissions",
         "notifications", "ai_assistant_conversations", "ai_assistant_messages"
     ]

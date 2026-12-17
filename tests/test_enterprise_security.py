@@ -26,7 +26,7 @@ from backend.app.services.sms_service import get_sms_service, MockSMSAdapter
 
 from backend.app.core.database import AsyncSessionLocal
 from backend.app.models.models import User
-from sqlalchemy import update
+from sqlalchemy import update, select
 
 
 @pytest.fixture(scope="module")
@@ -34,29 +34,40 @@ def anyio_backend():
     return "asyncio"
 
 
+async def _ensure_test_users():
+    async with AsyncSessionLocal() as db:
+        test_users = [
+            ("admin@test.local", "Admin123!", "Admin"),
+            ("faculty@test.local", "Faculty123!", "Staff"),
+            ("student@test.local", "Student123!", "Student"),
+        ]
+        for email, pwd, role in test_users:
+            res = await db.execute(select(User).where(User.email == email))
+            u = res.scalar_one_or_none()
+            if not u:
+                db.add(User(email=email, password_hash=get_password_hash(pwd), role=role, is_active=True, mfa_enabled=False))
+            else:
+                u.password_hash = get_password_hash(pwd)
+                u.is_active = True
+                u.mfa_enabled = False
+                u.mfa_secret = None
+                u.mfa_recovery_codes = None
+                u.failed_login_attempts = 0
+                u.locked_until = None
+        await db.commit()
+
+
 @pytest.fixture(scope="function", autouse=True)
 async def reset_test_state():
     rate_limiter.clear_all()
     ip_blocklist_manager.clear_all()
     session_revocation_manager.clear_all()
-    async with AsyncSessionLocal() as db:
-        await db.execute(
-            update(User)
-            .where(User.email.in_(["admin@test.local", "faculty@test.local", "student@test.local"]))
-            .values(mfa_enabled=False, mfa_secret=None, mfa_recovery_codes=None, failed_login_attempts=0)
-        )
-        await db.commit()
+    await _ensure_test_users()
     yield
     rate_limiter.clear_all()
     ip_blocklist_manager.clear_all()
     session_revocation_manager.clear_all()
-    async with AsyncSessionLocal() as db:
-        await db.execute(
-            update(User)
-            .where(User.email.in_(["admin@test.local", "faculty@test.local", "student@test.local"]))
-            .values(mfa_enabled=False, mfa_secret=None, mfa_recovery_codes=None, failed_login_attempts=0)
-        )
-        await db.commit()
+    await _ensure_test_users()
 
 
 @pytest.fixture(scope="module")
@@ -740,46 +751,3 @@ def test_34_missing_production_secrets_fail_securely():
     # Ensure SECRET_KEY is not empty
     assert len(settings.SECRET_KEY) >= 16
     assert settings.ALGORITHM == "HS256"
-
-
-@pytest.mark.asyncio
-async def test_35_face_lock_status_and_verification(client):
-    """Scenario 35: Face Lock status check and biometric login verification."""
-    # Status check
-    status_res = await client.get("/api/v1/auth/face-lock/status?email=admin@test.local")
-    assert status_res.status_code == 200
-
-    # Face lock login verification
-    login_res = await client.post("/api/v1/auth/face-lock/verify-login", json={
-        "email": "admin@test.local",
-        "face_image": "data:image/jpeg;base64,SRM_AUTHENTIC_ADMIN_FACE_VECTOR"
-    })
-    assert login_res.status_code == 200
-    data = login_res.json()
-    assert "access_token" in data
-    assert data["role"] == "Admin"
-
-
-@pytest.mark.asyncio
-async def test_36_face_lock_enrollment_by_admin(client):
-    """Scenario 36: Admin can store and update original Face Lock photo in security vault."""
-    # Login as admin to get bearer token
-    cap = await client.get("/api/v1/auth/captcha")
-    login = await client.post("/api/v1/auth/login", json={
-        "email": "admin@test.local",
-        "password": "Admin123!",
-        "captcha_id": cap.json()["captcha_id"],
-        "captcha_code": cap.json()["captcha_text"]
-    })
-    token = login.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
-
-    # Enroll face lock
-    enroll_res = await client.post(
-        "/api/v1/auth/face-lock/enroll",
-        headers=headers,
-        json={"image": "data:image/jpeg;base64,NEW_ADMIN_ORIGINAL_FACE_ENROLLMENT_SAMPLE"}
-    )
-    assert enroll_res.status_code == 200
-    res_data = enroll_res.json()
-    assert res_data["enrolled"] is True

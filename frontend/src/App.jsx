@@ -13,6 +13,7 @@ import SubstitutionManager from './modules/SubstitutionManager';
 import CampusFloorMap from './modules/CampusFloorMap';
 import AcademicHierarchy from './modules/AcademicHierarchy';
 import AIAssistantWidget from './components/AIAssistantWidget';
+import ErrorBoundary from './components/ErrorBoundary';
 import NotificationCenter from './components/NotificationCenter';
 import { getUserDisplayName } from './utils/userFormatter';
 import { timetableApi, authApi } from './services/api';
@@ -37,11 +38,8 @@ import {
   KeyRound,
   RefreshCw,
   AlertTriangle,
-  Fingerprint,
-  ScanFace,
   LogOut
 } from 'lucide-react';
-import FaceLockModal from './components/FaceLockModal';
 
 const playAdminWelcomeAudio = () => {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -89,64 +87,6 @@ const leafVariants = (delay, duration, startLeft) => ({
     }
   }
 });
-
-const classTimetables = [
-  { name: "Class - MCA CA – A", email: "student.mcaa@college.edu", password: "Student123!" },
-  { name: "Class - MCA CA – B", email: "student.mcab@college.edu", password: "Student123!" },
-  { name: "Class - MCA CA – C", email: "student.mcac@college.edu", password: "Student123!" },
-  { name: "Class - MCA CA – D", email: "student.mcad@college.edu", password: "Student123!" },
-  { name: "Class - MCA CA – E", email: "student.mcae@college.edu", password: "Student123!" },
-  { name: "Class - MCA GenAI – A", email: "student.mcagenaia@college.edu", password: "Student123!" },
-  { name: "Class - MCA GenAI – B", email: "student.mcagenaib@college.edu", password: "Student123!" },
-  { name: "Class - MCA GenAI – C", email: "student.mcagenaic@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc CS – A", email: "student.m.sc.a@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc CS – B", email: "student.m.sc.b@college.edu", password: "Student123!" },
-  { name: "Class - BCA CA – A", email: "student.bcaa@college.edu", password: "Student123!" },
-  { name: "Class - BCA CA – B", email: "student.bcab@college.edu", password: "Student123!" },
-  { name: "Class - BCA CA – C", email: "student.bcac@college.edu", password: "Student123!" },
-  { name: "Class - BCA GenAI – A", email: "student.bcagenaia@college.edu", password: "Student123!" },
-  { name: "Class - BCA GenAI – B", email: "student.bcagenaib@college.edu", password: "Student123!" },
-  { name: "Class - BCA GenAI – C", email: "student.bcagenaic@college.edu", password: "Student123!" },
-  { name: "Class - MCA CA – F", email: "student.mcacaf@college.edu", password: "Student123!" },
-  { name: "Class - MCA CA – G", email: "student.mcacag@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc CS – C", email: "student.msccsc@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc AIDS – A", email: "student.mscaidsa@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc AIDS – B", email: "student.mscaidsb@college.edu", password: "Student123!" },
-  { name: "Class - M.Sc AIDS – C", email: "student.mscaidsc@college.edu", password: "Student123!" },
-];
-
-const staffTimetables = [
-  { name: "Dr. Rajesh Kumar", email: "drrajeshkumar@college.edu", password: "Staff123!" },
-  { name: "Dr. Priya Sharma", email: "drpriyasharma@college.edu", password: "Staff123!" },
-  { name: "Dr. Arun Alagappan", email: "drarunalagappan@college.edu", password: "Staff123!" },
-  { name: "Dr. Sandeep Goel", email: "drsandeepgoel@college.edu", password: "Staff123!" },
-  { name: "Dr. Amit Patel", email: "dramitpatel@college.edu", password: "Staff123!" },
-  { name: "Dr. Shalini Rao", email: "drshalinirao@college.edu", password: "Staff123!" },
-  { name: "Dr. Rajeev Nair", email: "drrajeevnair@college.edu", password: "Staff123!" },
-  { name: "Dr. Neha Kapoor", email: "drnehakapoor@college.edu", password: "Staff123!" },
-  { name: "Dr. Preeti Sen", email: "drpreetisen@college.edu", password: "Staff123!" },
-  { name: "Dr. Manoj Verma", email: "drmanojverma@college.edu", password: "Staff123!" },
-  { name: "Dr. Divya Iyer", email: "drdivyaiyer@college.edu", password: "Staff123!" },
-  { name: "Dr. Harish Joshi", email: "drharishjoshi@college.edu", password: "Staff123!" },
-  { name: "Dr. Deepa Nair", email: "drdeepanair@college.edu", password: "Staff123!" },
-  { name: "Dr. Surya Kumar", email: "drsuryakumar@college.edu", password: "Staff123!" },
-  { name: "Dr. Fahadh Faasil", email: "drfahadhfaasil@college.edu", password: "Staff123!" },
-  { name: "Dr. Mahesh Babu", email: "drmaheshbabu@college.edu", password: "Staff123!" },
-  { name: "Mr. Anand Subramanian", email: "mranandsubramanian@college.edu", password: "Staff123!" },
-  { name: "Mr. Vijay Kulkarni", email: "mrvijaykulkarni@college.edu", password: "Staff123!" },
-  { name: "Mr. Nitin Gadkari", email: "mrnitingadkari@college.edu", password: "Staff123!" },
-  { name: "Mr. Sanjay Dutt", email: "mrsanjaydutt@college.edu", password: "Staff123!" },
-  { name: "Mr. Rohan Bopanna", email: "mrrohanbopanna@college.edu", password: "Staff123!" },
-  { name: "Mr. Tarun Tahiliani", email: "mrtaruntahiliani@college.edu", password: "Staff123!" },
-  { name: "Mr. Nani Ghose", email: "mrnanighose@college.edu", password: "Staff123!" },
-  { name: "Mr. Dulquer Salmaan", email: "mrdulquersalmaan@college.edu", password: "Staff123!" },
-  { name: "Ms. Anitha Devi", email: "msanithadevi@college.edu", password: "Staff123!" },
-  { name: "Ms. Meena Jasmine", email: "msmeenajasmine@college.edu", password: "Staff123!" },
-  { name: "Ms. Kavitha Rao", email: "mskavitharao@college.edu", password: "Staff123!" },
-  { name: "Ms. Anjali Patil", email: "msanjalipatil@college.edu", password: "Staff123!" },
-  { name: "Ms. Sneha Reddy", email: "mssnehareddy@college.edu", password: "Staff123!" },
-  { name: "Ms. Archana Puran", email: "msarchanapuran@college.edu", password: "Staff123!" }
-];
 
 const adminTimetables = [
   { name: "Admin Portal", email: "admin@college.edu", password: "Admin123!" }
@@ -247,23 +187,19 @@ const AppContent = () => {
     setPrevUser(user);
   }, [user, prevUser]);
 
-  // Login states
-  const [staffTimetablesList, setStaffTimetablesList] = useState(staffTimetables);
-  const [classTimetablesList, setClassTimetablesList] = useState(classTimetables);
+  // Login states (strictly populated from live DB — empty until Excel is uploaded)
+  const [staffTimetablesList, setStaffTimetablesList] = useState([]);
+  const [classTimetablesList, setClassTimetablesList] = useState([]);
 
   React.useEffect(() => {
     timetableApi.getPublicStaff().then(data => {
-      if (Array.isArray(data) && data.length > 0) {
-        setStaffTimetablesList(data);
-      }
+      setStaffTimetablesList(Array.isArray(data) ? data : []);
     }).catch(err => console.error("Error loading public staff list:", err));
 
     timetableApi.getPublicSections().then(data => {
-      if (Array.isArray(data) && data.length > 0) {
-        setClassTimetablesList(data);
-      }
+      setClassTimetablesList(Array.isArray(data) ? data : []);
     }).catch(err => console.error("Error loading public sections list:", err));
-  }, []);
+  }, [user]);
 
   const [loginView, setLoginView] = useState('login'); // 'login' | 'mfa' | 'forgot' | 'signup'
   const [email, setEmail] = useState('');
@@ -276,7 +212,6 @@ const AppContent = () => {
   const [activeDropdown, setActiveDropdownState] = useState(null); // 'class' | 'staff' | 'admin' | null
   const [classSearchQuery, setClassSearchQuery] = useState('');
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
-  const [faceScanModalOpen, setFaceScanModalOpen] = useState(false);
 
   // MFA & Password Reset States
   const [mfaToken, setMfaToken] = useState('');
@@ -448,59 +383,6 @@ const AppContent = () => {
         // Generic failure message to prevent email enumeration
         setLoginError('Invalid email or password. Please try again.');
       }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleBiometricLogin = async () => {
-    setIsSubmitting(true);
-    setLoginError('');
-    try {
-      const emailToUse = email.trim() || 'admin@college.edu';
-      const challengeRes = await authApi.getPasskeyChallenge(emailToUse);
-      const challenge = challengeRes.challenge;
-
-      let credential = null;
-      if (typeof window !== 'undefined' && window.PublicKeyCredential && navigator.credentials) {
-        try {
-          const rawChallenge = Uint8Array.from(
-            atob(challenge.replace(/-/g, '+').replace(/_/g, '/')),
-            c => c.charCodeAt(0)
-          );
-          const cred = await navigator.credentials.get({
-            publicKey: {
-              challenge: rawChallenge,
-              timeout: 60000,
-              userVerification: 'preferred',
-              allowCredentials: challengeRes.allowed_credentials || []
-            }
-          });
-          if (cred) {
-            credential = {
-              id: cred.id,
-              rawId: btoa(String.fromCharCode(...new Uint8Array(cred.rawId))),
-              type: cred.type
-            };
-          }
-        } catch (webauthnErr) {
-          console.warn("Hardware WebAuthn prompt canceled or bypassed, using secure simulated biometric handshake:", webauthnErr);
-        }
-      }
-
-      const verifyRes = await authApi.verifyPasskey({
-        email: emailToUse,
-        challenge: challenge,
-        credential: credential || { simulated: true, clientTimestamp: Date.now() }
-      });
-
-      if (verifyRes.access_token) {
-        await loginWithToken(verifyRes.access_token);
-        setIsExpanded(false);
-      }
-    } catch (err) {
-      const detail = err.response?.data?.detail || err.message || 'Biometric authentication failed. Please try standard sign in.';
-      setLoginError(detail);
     } finally {
       setIsSubmitting(false);
     }
@@ -1101,23 +983,6 @@ const AppContent = () => {
                         >
                           {isSubmitting ? 'Verifying Credentials...' : 'Sign In'}
                         </button>
-
-                        <div className="relative flex py-2 items-center">
-                          <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
-                          <span className="flex-shrink mx-3 text-[10px] font-black uppercase text-slate-400 dark:text-slate-500">OR</span>
-                          <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
-                        </div>
-
-                        {/* Biometrics & Face Lock Button */}
-                        <button
-                          type="button"
-                          onClick={() => setFaceScanModalOpen(true)}
-                          disabled={isSubmitting}
-                          className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-500/10 via-brand-500/15 to-indigo-500/10 hover:from-purple-500/20 hover:via-brand-500/25 hover:to-indigo-500/20 text-brand-700 dark:text-brand-300 border border-brand-500/30 font-extrabold transition-all text-xs shadow-sm hover:shadow active:scale-[0.98] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
-                        >
-                          <ScanFace className="w-4 h-4 text-brand-500 animate-pulse" />
-                          <span>Biometrics & Face Lock</span>
-                        </button>
                       </form>
 
                       {/* Forget Password & Signup Links */}
@@ -1381,19 +1246,6 @@ const AppContent = () => {
               </motion.div>
             )}
           </AnimatePresence>
-
-          {/* Face Lock & Biometrics Interactive Modal */}
-          <FaceLockModal
-            isOpen={faceScanModalOpen}
-            onClose={() => setFaceScanModalOpen(false)}
-            userEmail={email || 'admin@college.edu'}
-            onSuccess={async (token) => {
-              setFaceScanModalOpen(false);
-              await loginWithToken(token);
-              setIsExpanded(false);
-            }}
-            onFallbackBiometrics={handleBiometricLogin}
-          />
         </div>
       </div>
     );
@@ -1672,9 +1524,11 @@ const AppContent = () => {
 
 const App = () => {
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 };
 

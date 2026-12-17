@@ -92,10 +92,15 @@ const LiveTracker = () => {
   const teachingFaculty = liveData?.faculty?.filter(f => f.is_teaching).length || 0;
   const freeFaculty = totalFaculty - teachingFaculty;
 
-  // Filtered Classrooms
+  // Filtered Classrooms (supports searching with or without hyphens/spaces, e.g. "fsh 1", "fsh1", "FSH - 1 - 301")
+  const normSearch = (val) => String(val || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const filteredClassrooms = (liveData?.classrooms || []).filter(room => {
-    const matchesSearch = room.room_number.toLowerCase().includes(classroomsSearch.toLowerCase()) ||
-                          room.building.toLowerCase().includes(classroomsSearch.toLowerCase());
+    const q = classroomsSearch.trim().toLowerCase();
+    const qNorm = normSearch(q);
+    const matchesSearch = !q ||
+      String(room.room_number || '').toLowerCase().includes(q) ||
+      String(room.building || '').toLowerCase().includes(q) ||
+      (qNorm && (normSearch(room.room_number).includes(qNorm) || normSearch(room.building).includes(qNorm)));
     const matchesFilter = classroomsFilter === 'All' || 
                           (classroomsFilter === 'Free' && !room.is_occupied) ||
                           (classroomsFilter === 'Occupied' && room.is_occupied);
@@ -104,7 +109,11 @@ const LiveTracker = () => {
 
   // Filtered Faculty
   const filteredFaculty = (liveData?.faculty || []).filter(fac => {
-    const matchesSearch = fac.name.toLowerCase().includes(facultySearch.toLowerCase());
+    const q = facultySearch.trim().toLowerCase();
+    const qNorm = normSearch(q);
+    const matchesSearch = !q ||
+      String(fac.name || '').toLowerCase().includes(q) ||
+      (qNorm && normSearch(fac.name).includes(qNorm));
     const matchesFilter = facultyFilter === 'All' ||
                           (facultyFilter === 'Free' && !fac.is_teaching) ||
                           (facultyFilter === 'Teaching' && fac.is_teaching);

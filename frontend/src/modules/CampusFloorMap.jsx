@@ -77,19 +77,18 @@ const CampusFloorMap = () => {
     return numB - numA;
   })];
 
-  // Filtered rooms
+  // Filtered rooms (supports searching with or without hyphens/spaces, e.g. "fsh 1", "fsh1", "FSH - 1 - 301")
+  const normSearch = (val) => String(val || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const activeFloorRooms = allRooms.filter(room => {
     const matchBlock = selectedBlock === 'ALL' || room.building === selectedBlock;
     const matchFloor = selectedFloor === 'ALL' || room.floor_label === selectedFloor;
 
+    const q = searchQuery.trim().toLowerCase();
+    const qNorm = normSearch(q);
+    const fields = [room.name, room.building, room.floor_label, room.subject, room.staff, room.section];
     const matchSearch =
-      !searchQuery.trim() ||
-      room.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      room.building.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      room.floor_label.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (room.subject && room.subject.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (room.staff && room.staff.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (room.section && room.section.toLowerCase().includes(searchQuery.toLowerCase()));
+      !q ||
+      fields.some(f => f && (String(f).toLowerCase().includes(q) || (qNorm && normSearch(f).includes(qNorm))));
 
     const matchStatus =
       statusFilter === 'ALL' ||
@@ -180,7 +179,9 @@ const CampusFloorMap = () => {
             {occupancyData?.day_order || 'Day Order 1'}
           </div>
           <div className="text-[10px] text-brand-600/80 dark:text-brand-400/80 mt-1 font-semibold">
-            Period {occupancyData?.active_period || 1} • {occupancyData?.active_time_range || 'Active'}
+            {occupancyData?.is_live_period
+              ? `${occupancyData?.active_hour_label || `Period ${occupancyData?.active_period}`} • ${occupancyData?.active_time_range}`
+              : occupancyData?.active_time_range || 'Outside College Hours (08:15 - 12:30)'}
           </div>
         </div>
       </div>

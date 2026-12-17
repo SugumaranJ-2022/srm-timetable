@@ -96,14 +96,6 @@ export const authApi = {
     const response = await api.post('/auth/admin/security/kill-sessions');
     return response.data;
   },
-  getPasskeyChallenge: async (email) => {
-    const response = await api.post('/auth/passkey/login-challenge', null, { params: { email } });
-    return response.data;
-  },
-  verifyPasskey: async (data) => {
-    const response = await api.post('/auth/passkey/login-verify', data);
-    return response.data;
-  },
   downloadAuditCsv: async () => {
     const response = await api.get('/auth/admin/security/export-audit', { responseType: 'blob' });
     const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -113,18 +105,6 @@ export const authApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
-  },
-  enrollFaceLock: async (image) => {
-    const response = await api.post('/auth/face-lock/enroll', { image });
-    return response.data;
-  },
-  getFaceLockStatus: async (email = 'admin@college.edu') => {
-    const response = await api.get('/auth/face-lock/status', { params: { email } });
-    return response.data;
-  },
-  verifyFaceLockLogin: async (data) => {
-    const response = await api.post('/auth/face-lock/verify-login', data);
-    return response.data;
   },
   getDevLastOtp: async () => {
     const response = await api.get('/auth/dev/last-otp');
@@ -182,6 +162,30 @@ export const adminApi = {
     }).then(res => res.data);
   },
 
+  previewCollegeWorkload: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/admin/import-college-workload/preview', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data);
+  },
+
+  importCollegeWorkload: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/admin/import-college-workload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data);
+  },
+
+  previewCalendarPdf: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/admin/import-calendar-pdf/preview', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data);
+  },
+
   downloadTemplate: () => {
     return api.get('/admin/download-template', { responseType: 'blob' }).then(res => res.data);
   },
@@ -202,6 +206,10 @@ export const adminApi = {
   },
 
   getStats: () => api.get('/admin/stats').then(res => res.data),
+  getImportHistory: () => api.get('/admin/import-history').then(res => res.data),
+  getWorkloadDiscrepancies: () => api.get('/admin/workload-discrepancies').then(res => res.data),
+  mapPlaceholderFaculty: (placeholder_name, real_name, designation = '', phone = '') =>
+    api.post('/admin/faculty-mapping', { placeholder_name, real_name, designation, phone }).then(res => res.data),
 
   wipeAll: () => api.post('/admin/wipe-all').then(res => res.data)
 };
@@ -229,6 +237,8 @@ export const timetableApi = {
       program_id: options.program_id || null,
       section_id: options.section_id || null
     }).then(res => res.data),
+  checkReadiness: (semester = 1) => api.post(`/timetables/readiness?semester=${semester}`).then(res => res.data),
+  validateActive: () => api.post('/timetables/validate').then(res => res.data),
   getSectionTimetable: (sectionId, date = '') => api.get(`/timetables/section/${sectionId}${date ? `?date=${date}` : ''}`).then(res => res.data),
   getStaffTimetable: (staffId) => api.get(`/timetables/staff/${staffId}`).then(res => res.data),
   validateOverride: (timetableId, details) => api.post('/timetables/validate-override', { timetable_id: timetableId, details }).then(res => res.data),
@@ -254,8 +264,6 @@ export const timetableApi = {
   submitAutoLeaveRequest: (staffId, date, reason) => api.post('/timetables/substitutions/auto-leave', { staff_id: staffId, date, reason }).then(res => res.data),
 
   getMasterMatrix: () => api.get('/timetables/master-matrix').then(res => res.data),
-  generateExamSchedule: (payload) => api.post('/timetables/generate-exam-schedule', payload).then(res => res.data),
-  getExamSchedules: () => api.get('/timetables/exam-schedules').then(res => res.data),
   createBroadcast: (payload) => api.post('/timetables/broadcasts', payload).then(res => res.data),
   getBroadcasts: () => api.get('/timetables/broadcasts').then(res => res.data),
   updateSolverSettings: (payload) => api.post('/timetables/solver-settings', payload).then(res => res.data),
@@ -324,7 +332,7 @@ export const leaveApi = {
   applyLeave: (payload) =>
     api.post('/leave/apply', payload).then(res => res.data),
   getMyLeaves: () =>
-    api.get('/leave/my-leaves').then(res => res.data),
+    api.get('/leave/my').then(res => res.data),
   getAllLeaves: (status = '') =>
     api.get(`/leave/all${status ? `?status_filter=${status}` : ''}`).then(res => res.data),
   reviewLeave: (leaveId, payload) =>
@@ -341,22 +349,6 @@ export const reservationsApi = {
     api.post('/reservations', payload).then(res => res.data),
   cancelReservation: (id) =>
     api.delete(`/reservations/${id}`).then(res => res.data),
-};
-
-// Examination Management & Seating Allocation
-export const examinationApi = {
-  createSession: (payload) =>
-    api.post('/examinations/sessions', payload).then(res => res.data),
-  getSessions: () =>
-    api.get('/examinations/sessions').then(res => res.data),
-  generateSchedule: (sessionId) =>
-    api.post(`/examinations/sessions/${sessionId}/generate-schedule`).then(res => res.data),
-  getStudentSchedule: (registrationNumber) =>
-    api.get(`/examinations/student/${registrationNumber}/schedule`).then(res => res.data),
-  getHallChart: (sessionId, roomId) =>
-    api.get(`/examinations/sessions/${sessionId}/hall-chart?room_id=${roomId}`).then(res => res.data),
-  assignInvigilator: (payload) =>
-    api.post('/examinations/invigilators/assign', payload).then(res => res.data),
 };
 
 // AI Academic Assistant

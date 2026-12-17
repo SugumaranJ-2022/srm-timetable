@@ -269,7 +269,7 @@ const Reports = () => {
               </label>
 
               {/* Department Filter Selector for Sections */}
-              {targetType === 'section' && (
+              {targetType === 'section' && sections.length > 0 && (
                 <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700/60">
                   <span className="text-[10px] font-bold text-slate-450 dark:text-slate-400 uppercase tracking-wider pl-1.5 hidden sm:inline">
                     Department:
@@ -282,28 +282,32 @@ const Reports = () => {
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    All ({sections.length || 22})
+                    All ({sections.length})
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDeptFilter('CA')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CA'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-blue-700 dark:text-blue-400 hover:bg-blue-500/10'
-                      }`}
-                  >
-                    Computer Applications (16)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDeptFilter('CS')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CS'
-                        ? 'bg-cyan-600 text-white shadow-xs'
-                        : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10'
-                      }`}
-                  >
-                    Computer Science (6)
-                  </button>
+                  {sections.some(s => categorizeSection(s) === 'CA') && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDeptFilter('CA')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CA'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-blue-700 dark:text-blue-400 hover:bg-blue-500/10'
+                        }`}
+                    >
+                      Computer Applications
+                    </button>
+                  )}
+                  {sections.some(s => categorizeSection(s) === 'CS') && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDeptFilter('CS')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${selectedDeptFilter === 'CS'
+                          ? 'bg-cyan-600 text-white shadow-xs'
+                          : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10'
+                        }`}
+                    >
+                      Computer Science
+                    </button>
+                  )}
                 </div>
               )}
             </div>

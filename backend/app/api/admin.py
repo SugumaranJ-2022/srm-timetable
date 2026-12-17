@@ -488,6 +488,491 @@ async def bulk_import(
     await db.commit()
     return {"message": f"Successfully imported {imported_count} records.", "count": imported_count}
 
+@router.post("/import-college-workload/preview")
+async def preview_college_workload(
+    file: UploadFile = File(...),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Dry-run parser & validation dashboard for college workload Excel (e.g. Sample_Workload(2).xlsx).
+    Detects workload discrepancies (B3/B4/B5), duplicate subject codes, unresolved electives, and year mismatches.
+    """
+    from backend.app.services.college_excel_service import parse_college_workload_excel
+    contents = await file.read()
+    try:
+        return parse_college_workload_excel(contents)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse college workload Excel: {str(e)}")
+
+
+@router.post("/import-college-workload")
+async def import_college_workload(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Automatically extracts, normalizes, and commits Sample_Workload(2).xlsx into the internal
+    data model (Faculty, Department, Programs, Classrooms, Staff, Sections, Subjects, SectionSubjects, TimeSlots).
+    Idempotent on re-upload; sets enable_zero_free_periods=False for partial (<25 hr) sections.
+    """
+    import datetime as dt_mod
+    import json
+    from backend.app.models.models import ImportBatch, TeachingAllocation
+    from backend.app.services.college_excel_service import parse_college_workload_excel, infer_program_info
+    from backend.app.core.config import settings
+
+    contents = await file.read()
+    try:
+        parsed = parse_college_workload_excel(contents)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse college workload Excel: {str(e)}")
+
+    # 1. Ensure Faculty & Department
+    fac_res = await db.execute(select(Faculty).where(Faculty.code == "FSH"))
+    fac = fac_res.scalar_one_or_none()
+    if not fac:
+        fac = Faculty(name=settings.FACULTY_NAME, code="FSH", is_active=True)
+        db.add(fac)
+        await db.flush()
+
+    dept_res = await db.execute(select(Department).where(Department.code == "CA"))
+    dept = dept_res.scalar_one_or_none()
+    if not dept:
+        dept = Department(faculty_id=fac.id, name=settings.DEPARTMENT_NAME, code="CA", is_active=True)
+        db.add(dept)
+        await db.flush()
+
+    # 2. Ensure exact 5 teaching periods + 1 break TimeSlots (08:15 - 12:30)
+    existing_slots = (await db.execute(select(TimeSlot))).scalars().all()
+    if not existing_slots:
+        slot_defs = [
+            (1, dt_mod.time(8, 15), dt_mod.time(9, 0), "Regular"),
+            (2, dt_mod.time(9, 0), dt_mod.time(9, 45), "Regular"),
+            (3, dt_mod.time(9, 45), dt_mod.time(10, 30), "Regular"),
+            (4, dt_mod.time(10, 30), dt_mod.time(11, 0), "Break"),
+            (5, dt_mod.time(11, 0), dt_mod.time(11, 45), "Regular"),
+            (6, dt_mod.time(11, 45), dt_mod.time(12, 30), "Regular"),
+        ]
+        for day in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]:
+            for p_num, st, en, s_type in slot_defs:
+                db.add(TimeSlot(day_of_week=day, period_number=p_num, start_time=st, end_time=en, slot_type=s_type))
+        await db.flush()
+
+    # 3. Upsert Classrooms (preserving leading zeros)
+    room_by_sec = {}
+    rooms_created = 0
+    for rm in parsed["classrooms"]:
+        r_res = await db.execute(select(Classroom).where(Classroom.room_number == rm["room_number"]))
+        r_obj = r_res.scalar_one_or_none()
+        if not r_obj:
+            r_obj = Classroom(
+                room_number=rm["room_number"],
+                building=rm["building"],
+                floor=rm["floor"],
+                capacity=rm["capacity"],
+                is_available=True
+            )
+            db.add(r_obj)
+            await db.flush()
+            rooms_created += 1
+        if rm.get("forenoon_section"):
+            room_by_sec[rm["forenoon_section"]] = r_obj.id
+
+    # 4. Upsert Staff (preserving C1-C3, B1-B5 without inventing names or phone numbers)
+    staff_by_name = {}
+    staff_created = 0
+    for f_row in parsed["faculty"]:
+        st_res = await db.execute(select(Staff).where(Staff.name == f_row["name"]))
+        st_obj = st_res.scalar_one_or_none()
+        if not st_obj:
+            slug = "".join(ch for ch in f_row["name"].lower() if ch.isalnum()) or f"staff{len(staff_by_name)+1}"
+            internal_email = f"{slug}@internal.local"
+            u_res = await db.execute(select(User).where(User.email == internal_email))
+            u_obj = u_res.scalar_one_or_none()
+            if not u_obj:
+                u_obj = User(email=internal_email, password_hash=get_password_hash("Staff123!"), role="Staff", is_active=True)
+                db.add(u_obj)
+                await db.flush()
+            st_obj = Staff(
+                user_id=u_obj.id,
+                home_department_id=dept.id,
+                name=f_row["name"],
+                max_weekly_hours=25,  # Provisional 25-slot availability
+                status="Active"
+            )
+            db.add(st_obj)
+            await db.flush()
+            staff_created += 1
+        staff_by_name[f_row["name"]] = st_obj.id
+
+    # 5. Upsert Programs & Sections
+    prog_cache = {}
+    sec_cache = {}
+    all_sec_names = sorted(set(parsed["section_hours"].keys()) | set(room_by_sec.keys()))
+    sections_created = 0
+    for sec_name in all_sec_names:
+        prog_code, prog_name, deg_type = infer_program_info(sec_name)
+        if prog_code not in prog_cache:
+            p_res = await db.execute(select(AcademicProgram).where(AcademicProgram.code == prog_code))
+            p_obj = p_res.scalar_one_or_none()
+            if not p_obj:
+                p_obj = AcademicProgram(
+                    department_id=dept.id,
+                    name=prog_name,
+                    code=prog_code,
+                    degree_type=deg_type,
+                    duration_semesters=6 if deg_type == "UG" else 4,
+                    is_active=True
+                )
+                db.add(p_obj)
+                await db.flush()
+            prog_cache[prog_code] = p_obj.id
+
+        sec_res = await db.execute(select(Section).where(Section.name == sec_name))
+        sec_obj = sec_res.scalar_one_or_none()
+        hrs = parsed["section_hours"].get(sec_name, 0)
+        if not sec_obj:
+            sec_obj = Section(
+                name=sec_name,
+                program=prog_code,
+                program_id=prog_cache[prog_code],
+                semester=1,
+                strength=settings.DEFAULT_SECTION_STRENGTH,
+                classroom_id=room_by_sec.get(sec_name),
+                enable_zero_free_periods=(hrs >= 25),
+                enable_daily_coverage=False,
+                enable_project_cadence=False
+            )
+            db.add(sec_obj)
+            await db.flush()
+            sections_created += 1
+        sec_cache[sec_name] = sec_obj.id
+
+    # Record ImportBatch for idempotency & auditability
+    existing_batch = (
+        await db.execute(select(ImportBatch).where(ImportBatch.file_hash == parsed["file_hash"]).order_by(ImportBatch.id.desc()))
+    ).scalars().first()
+    batch = ImportBatch(
+        filename=file.filename or "college_workload.xlsx",
+        file_hash=parsed["file_hash"],
+        academic_year=parsed["metadata"].get("detected_academic_year"),
+        semester_label=parsed["metadata"].get("detected_semester"),
+        mode="sample" if parsed["validation"]["partial_sections"] else "production",
+        total_faculty=parsed["summary"]["total_faculty"],
+        total_classrooms=parsed["summary"]["total_classrooms"],
+        total_sections=parsed["summary"]["total_sections"],
+        total_allocations=parsed["summary"]["total_allocations"],
+        summary_json=json.dumps(parsed["summary"]),
+        validation_json=json.dumps(parsed["validation"]),
+        uploaded_by_user_id=current_user.id if current_user else None,
+    )
+    db.add(batch)
+    await db.flush()
+
+    # 6. Upsert Subjects (composite identity: code + title to avoid merging duplicate codes) & SectionSubjects + TeachingAllocations
+    subj_cache = {}
+    seen_sec_subs = set()
+    sec_sub_created = 0
+    teaching_allocs_created = 0
+    for alloc in parsed["allocations"]:
+        if not alloc["elective_resolved"] or not alloc["target_sections"] or not alloc["subject_code"]:
+            continue
+        comp_key = (alloc["subject_code"], alloc["course_title"].lower())
+        if comp_key not in subj_cache:
+            s_res = await db.execute(
+                select(Subject).where(
+                    Subject.name == alloc["course_title"],
+                    Subject.code.like(f"{alloc['subject_code']}%")
+                )
+            )
+            s_obj = s_res.scalars().first()
+            if not s_obj:
+                code_res = await db.execute(select(Subject).where(Subject.code == alloc["subject_code"]))
+                existing_same_code = code_res.scalar_one_or_none()
+                stored_code = alloc["subject_code"] if not existing_same_code else f"{alloc['subject_code']}-{alloc['program_code']}"
+                suffix_idx = 1
+                while (await db.execute(select(Subject).where(Subject.code == stored_code))).scalar_one_or_none():
+                    stored_code = f"{alloc['subject_code']}-{suffix_idx}"
+                    suffix_idx += 1
+                s_obj = Subject(
+                    code=stored_code,
+                    name=alloc["course_title"],
+                    credits=max(1, alloc["total_hours"]),
+                    semester=1,
+                    department_id=dept.id,
+                    is_project=False
+                )
+                db.add(s_obj)
+                await db.flush()
+            subj_cache[comp_key] = s_obj.id
+
+        sub_id = subj_cache[comp_key]
+        stf_id = staff_by_name.get(alloc["staff_name"])
+        for t_sec in alloc["target_sections"]:
+            sec_id = sec_cache.get(t_sec)
+            if not sec_id or not stf_id:
+                continue
+            if (sec_id, sub_id) not in seen_sec_subs:
+                ss_res = await db.execute(
+                    select(SectionSubject).where(
+                        SectionSubject.section_id == sec_id,
+                        SectionSubject.subject_id == sub_id
+                    )
+                )
+                if not ss_res.scalar_one_or_none():
+                    db.add(SectionSubject(section_id=sec_id, subject_id=sub_id, assigned_staff_id=stf_id))
+                    await db.flush()
+                    sec_sub_created += 1
+                seen_sec_subs.add((sec_id, sub_id))
+
+            # Preserve separate split-faculty TeachingAllocation (e.g. B2 Theory=3, B3 Practical=2)
+            ta_res = await db.execute(
+                select(TeachingAllocation).where(
+                    TeachingAllocation.section_id == sec_id,
+                    TeachingAllocation.subject_id == sub_id,
+                    TeachingAllocation.staff_id == stf_id,
+                )
+            )
+            ta_obj = ta_res.scalar_one_or_none()
+            if not ta_obj:
+                db.add(TeachingAllocation(
+                    import_batch_id=batch.id,
+                    section_id=sec_id,
+                    subject_id=sub_id,
+                    staff_id=stf_id,
+                    theory_hours=alloc["theory_hours"],
+                    practical_hours=alloc["practical_hours"],
+                    total_hours=alloc["total_hours"],
+                    source_sheet=alloc.get("sheet"),
+                    source_row=alloc.get("source_row"),
+                    is_elective=alloc.get("is_elective", False),
+                ))
+                teaching_allocs_created += 1
+
+    # 7. Ensure Student class-login accounts for every imported Section
+    students_created = 0
+    for sec_name, sec_id in sec_cache.items():
+        existing_stud = (await db.execute(select(Student).where(Student.section_id == sec_id).limit(1))).scalar_one_or_none()
+        if not existing_stud:
+            sec_slug = "".join(ch for ch in sec_name.lower() if ch.isalnum()) or f"sec{sec_id}"
+            stud_email = f"student.{sec_slug}@college.edu"
+            u_obj = (await db.execute(select(User).where(User.email == stud_email))).scalar_one_or_none()
+            if u_obj and (await db.execute(select(Student).where(Student.user_id == u_obj.id))).scalar_one_or_none():
+                stud_email = f"student.{sec_slug}.{sec_id}@college.edu"
+                u_obj = (await db.execute(select(User).where(User.email == stud_email))).scalar_one_or_none()
+            if not u_obj:
+                u_obj = User(email=stud_email, password_hash=get_password_hash("Student123!"), role="Student", is_active=True)
+                db.add(u_obj)
+                await db.flush()
+            db.add(Student(
+                user_id=u_obj.id,
+                register_number=f"REG2026{sec_id:04d}",
+                section_id=sec_id,
+                semester=1,
+                academic_year="2026-2027"
+            ))
+            students_created += 1
+
+    # 8. Seed official 2026-2027 SRMIST FSH Academic Calendar events if empty
+    from backend.app.models.models import AcademicCalendarEvent
+    calendar_events_created = 0
+    existing_cal = (await db.execute(select(AcademicCalendarEvent).limit(1))).scalar_one_or_none()
+    if not existing_cal:
+        official_events = [
+            ("2026-06-24", "Commencement of Odd Semester Classes (II & III Year UG & II Year PG)", "event"),
+            ("2026-07-08", "Commencement of Odd Semester Classes (First Year UG & PG)", "event"),
+            ("2026-08-15", "Independence Day — Holiday", "holiday"),
+            ("2026-08-26", "Miladi Nabi — Holiday", "holiday"),
+            ("2026-09-05", "Teachers' Day — Holiday", "holiday"),
+            ("2026-09-14", "Vinayagar Chathurthi — Holiday", "holiday"),
+            ("2026-10-02", "Gandhi Jayanthi — Holiday", "holiday"),
+            ("2026-10-16", "Odd Semester Last Working Day", "announcement"),
+            ("2026-10-19", "Saraswathi Pooja — Holiday", "holiday"),
+            ("2026-10-20", "Vijayadasami — Holiday", "holiday"),
+            ("2026-11-02", "Commencement of University Theory Examinations (Odd Sem)", "exam"),
+            ("2026-11-08", "Deepawali — Holiday", "holiday"),
+            ("2026-11-30", "Commencement of Even Semester Classes (ALL UG & PG)", "event"),
+            ("2026-12-25", "Christmas — Holiday", "holiday"),
+            ("2027-01-01", "New Year — Holiday", "holiday"),
+            ("2027-01-14", "Bogi — Holiday", "holiday"),
+            ("2027-01-15", "Pongal / Thiruvalluvar Day — Holiday", "holiday"),
+            ("2027-01-16", "Uzhavar Thirunal — Holiday", "holiday"),
+            ("2027-01-19", "Cycle Test – I Commencement (Even Sem)", "exam"),
+            ("2027-01-26", "Republic Day — Holiday", "holiday"),
+            ("2027-03-02", "Cycle Test – II Commencement (Even Sem)", "exam"),
+            ("2027-03-09", "Commencement of Model Practical Examinations (Even Sem)", "exam"),
+            ("2027-03-10", "Ramzan — Holiday", "holiday"),
+            ("2027-03-22", "Holi Festival — Holiday", "holiday"),
+            ("2027-03-24", "Commencement of Model Theory Examination (Even Sem)", "exam"),
+            ("2027-03-26", "Good Friday — Holiday", "holiday"),
+            ("2027-04-02", "Last Working Day (Even Sem)", "announcement"),
+            ("2027-04-05", "Commencement of End Semester Practical Examination", "exam"),
+            ("2027-04-14", "Ambedkar Jayanti / Tamil New Year — Holiday", "holiday"),
+            ("2027-04-20", "Commencement of End Semester Theory Examination", "exam"),
+        ]
+        for dt_str, title, ev_type in official_events:
+            db.add(AcademicCalendarEvent(date=dt_str, title=title, type=ev_type, description=title))
+            calendar_events_created += 1
+
+    await db.commit()
+    return {
+        "success": True,
+        "duplicate_upload": bool(existing_batch),
+        "import_batch_id": batch.id,
+        "file_hash": parsed["file_hash"],
+        "message": "College workload Excel imported with automatic master data generation.",
+        "imported": {
+            "classrooms_created": rooms_created,
+            "staff_created": staff_created,
+            "sections_created": sections_created,
+            "section_subjects_created": sec_sub_created,
+            "teaching_allocations_created": teaching_allocs_created,
+            "students_created": students_created,
+            "calendar_events_created": calendar_events_created,
+        },
+        "summary": parsed["summary"],
+        "blocks": parsed["blocks"],
+        "metadata": parsed["metadata"],
+        "validation": parsed["validation"],
+    }
+
+
+@router.get("/import-history")
+async def get_import_history(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    from backend.app.models.models import ImportBatch
+    rows = (await db.execute(select(ImportBatch).order_by(ImportBatch.id.desc()).limit(25))).scalars().all()
+    return [
+        {
+            "id": b.id,
+            "filename": b.filename,
+            "file_hash": b.file_hash,
+            "academic_year": b.academic_year,
+            "semester_label": b.semester_label,
+            "mode": b.mode,
+            "total_faculty": b.total_faculty,
+            "total_classrooms": b.total_classrooms,
+            "total_sections": b.total_sections,
+            "total_allocations": b.total_allocations,
+            "created_at": str(b.created_at),
+        }
+        for b in rows
+    ]
+
+
+@router.get("/workload-discrepancies")
+async def get_workload_discrepancies(
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    import json
+    from backend.app.models.models import ImportBatch
+    latest = (await db.execute(select(ImportBatch).order_by(ImportBatch.id.desc()).limit(1))).scalar_one_or_none()
+    if not latest or not latest.validation_json:
+        return {"import_batch_id": None, "discrepancies": []}
+    val = json.loads(latest.validation_json)
+    return {
+        "import_batch_id": latest.id,
+        "filename": latest.filename,
+        "discrepancies": val.get("workload_discrepancies", []),
+    }
+
+
+@router.post("/faculty-mapping")
+async def map_placeholder_faculty(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(get_current_admin)
+):
+    """Maps a placeholder faculty (e.g. C1, B1) to a real faculty name while preserving all allocations."""
+    placeholder_name = str(payload.get("placeholder_name", "")).strip()
+    real_name = str(payload.get("real_name", "")).strip()
+    if not placeholder_name or not real_name:
+        raise HTTPException(status_code=400, detail="Both placeholder_name and real_name are required.")
+    stf = (await db.execute(select(Staff).where(Staff.name == placeholder_name))).scalar_one_or_none()
+    if not stf:
+        raise HTTPException(status_code=404, detail=f"Staff '{placeholder_name}' not found.")
+    stf.name = real_name
+    if payload.get("designation"):
+        stf.designation = str(payload["designation"]).strip()
+    if payload.get("phone"):
+        stf.phone = str(payload["phone"]).strip()
+    await db.commit()
+    return {"success": True, "staff_id": stf.id, "old_name": placeholder_name, "new_name": stf.name}
+
+
+@router.post("/import-calendar-pdf/preview")
+async def preview_calendar_pdf(
+    file: UploadFile = File(...),
+    current_user = Depends(get_current_admin)
+):
+    """Extracts and validates events/holidays from an uploaded Academic Calendar PDF."""
+    from backend.app.services.calendar_pdf_service import extract_calendar_from_pdf
+    contents = await file.read()
+    return extract_calendar_from_pdf(contents)
+
+
+@router.post("/import-master/preview")
+async def preview_master_excel(
+    file: UploadFile = File(...),
+    current_user = Depends(get_current_admin)
+):
+    """
+    Dry-run Excel validation & preview endpoint.
+    Validates sheet names, required columns, and duplicate keys without mutating the database.
+    """
+    contents = await file.read()
+    try:
+        xls = pd.ExcelFile(io.BytesIO(contents))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Error reading Excel file: {str(e)}")
+
+    required_sheets = {
+        "Departments": ["id", "name"],
+        "Classrooms": ["id", "room_number", "building", "floor", "capacity"],
+        "Subjects": ["id", "code", "name", "credits", "semester"],
+        "Time Slots": ["id", "day_of_week", "period_number", "slot_type"],
+        "Staff": ["id", "name", "email"],
+        "Sections": ["id", "name", "program", "semester", "strength"],
+        "Section Subjects": ["id", "section_id", "subject_id", "assigned_staff_id"],
+    }
+
+    errors = []
+    warnings = []
+    summary = {}
+
+    for sheet_name, req_cols in required_sheets.items():
+        if sheet_name not in xls.sheet_names:
+            errors.append(f"Missing required sheet: '{sheet_name}'")
+            continue
+        df = pd.read_excel(xls, sheet_name=sheet_name)
+        summary[sheet_name] = len(df)
+        missing_cols = [c for c in req_cols if c not in df.columns]
+        if missing_cols:
+            errors.append(f"Sheet '{sheet_name}' missing required columns: {', '.join(missing_cols)}")
+            continue
+        if "id" in df.columns and df["id"].duplicated().any():
+            dups = df[df["id"].duplicated()]["id"].tolist()
+            errors.append(f"Sheet '{sheet_name}' has duplicate IDs: {dups[:5]}")
+        if sheet_name == "Staff" and "email" in df.columns and df["email"].astype(str).str.strip().str.lower().duplicated().any():
+            warnings.append("Sheet 'Staff' contains duplicate email addresses; existing accounts will be reused.")
+        if sheet_name == "Subjects" and "code" in df.columns and df["code"].astype(str).str.strip().duplicated().any():
+            errors.append("Sheet 'Subjects' contains duplicate subject codes.")
+        if sheet_name == "Classrooms" and "room_number" in df.columns and df["room_number"].astype(str).str.strip().duplicated().any():
+            errors.append("Sheet 'Classrooms' contains duplicate room numbers.")
+
+    return {
+        "valid": len(errors) == 0,
+        "sheets_found": list(xls.sheet_names),
+        "summary": summary,
+        "errors": errors,
+        "warnings": warnings
+    }
+
+
 @router.post("/import-master")
 async def import_master(
     file: UploadFile = File(...),
@@ -1616,18 +2101,34 @@ async def wipe_all_database_data(
         tables_to_clear = [
             "pre_allocated_slots",
             "substitutions",
+            "timetable_change_logs",
+            "timetable_versions",
             "timetable_details",
             "timetables",
             "academic_calendar",
+            "teaching_allocations",
+            "import_batches",
             "section_subjects",
             "staff_subject",
+            "attendance_corrections",
+            "attendance_records",
+            "class_sessions",
+            "faculty_leave_requests",
+            "room_reservations",
+            "syllabus_progress",
+            "syllabus_units",
+            "assignment_submissions",
+            "assignments",
+            "notifications",
             "students",
             "staff",
             "sections",
             "classrooms",
             "timeslots",
             "subjects",
-            "departments"
+            "academic_programs",
+            "departments",
+            "faculties",
         ]
         for table in tables_to_clear:
             try:

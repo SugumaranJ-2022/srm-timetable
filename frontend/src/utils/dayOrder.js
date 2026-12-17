@@ -27,22 +27,31 @@ export const OFFICIAL_HOLIDAYS = new Set([
   '2026-11-01','2026-11-07',
   '2026-11-08', // Deepawali
   '2026-11-15','2026-11-22','2026-11-28','2026-11-29',
-  // December 2026
+  // December 2026 (includes Winter Holidays Dec 23-31)
   '2026-12-05','2026-12-06','2026-12-12','2026-12-13',
-  '2026-12-19','2026-12-20','2026-12-25','2026-12-26',
+  '2026-12-19','2026-12-20',
+  '2026-12-23','2026-12-24','2026-12-25','2026-12-26',
+  '2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31',
   // January 2027
   '2027-01-01', // New Year
-  '2027-01-14', // Pongal
-  '2027-01-15', // Thiruvalluvar Day
+  '2027-01-14', // Bogi
+  '2027-01-15', // Pongal / Thiruvalluvar Day
   '2027-01-16', // Uzhavar Thirunal
+  '2027-01-23', // Thai Pusam
   '2027-01-26', // Republic Day
   // February 2027
   '2027-02-14',
   // March 2027
-  '2027-03-17', // Holi
-  '2027-03-30', // Ram Navami
+  '2027-03-10', // Ramzan
+  '2027-03-22', // Holi
+  '2027-03-26', // Good Friday
   // April 2027
+  '2027-04-08', // Telugu New Year
   '2027-04-14', // Tamil New Year / Ambedkar Jayanthi
+  '2027-04-19', // Mahaveer Jayanthi
+  // May 2027
+  '2027-05-01', // May Day
+  '2027-05-17', // Bakrid
 ]);
 
 export const DO_TO_WEEKDAY_MAP = {
@@ -89,21 +98,24 @@ export function buildDayOrderMap(customHolidays = []) {
     return `${y}-${m}-${day}`;
   }
 
-  let current = new Date(2026, 5, 24); // June 24, 2026 (Day Order I start)
-  const end   = new Date(2027, 5, 30); // June 30, 2027
-  let orderIdx = 0;
-
-  while (current <= end) {
-    const dateStr   = localDateStr(current);
-    const dayOfWeek = current.getDay(); // 0=Sun, 6=Sat
-
-    if (dayOfWeek >= 1 && dayOfWeek <= 5 && !OFFICIAL_HOLIDAYS.has(dateStr) && !extraHolidays.has(dateStr)) {
-      map[dateStr] = dayOrders[orderIdx % 5];
-      orderIdx++;
+  function cycleRange(startDate, endDate) {
+    let current = new Date(startDate);
+    let orderIdx = 0;
+    while (current <= endDate) {
+      const dateStr = localDateStr(current);
+      const dayOfWeek = current.getDay();
+      if (dayOfWeek >= 1 && dayOfWeek <= 5 && !OFFICIAL_HOLIDAYS.has(dateStr) && !extraHolidays.has(dateStr)) {
+        map[dateStr] = dayOrders[orderIdx % 5];
+        orderIdx++;
+      }
+      current.setDate(current.getDate() + 1);
     }
-
-    current.setDate(current.getDate() + 1);
   }
+
+  // Odd Semester 2026-27 (Jun 24 - Oct 12, 2026)
+  cycleRange(new Date(2026, 5, 24), new Date(2026, 9, 12));
+  // Even Semester 2026-27 (Nov 30, 2026 - Apr 1, 2027)
+  cycleRange(new Date(2026, 10, 30), new Date(2027, 3, 1));
   return map;
 }
 

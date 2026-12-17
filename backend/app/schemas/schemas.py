@@ -505,6 +505,7 @@ class LoginRequest(BaseModel):
 
 class LoginResponse(BaseModel):
     access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
     token_type: Optional[str] = "bearer"
     mfa_required: bool = False
     mfa_token: Optional[str] = None

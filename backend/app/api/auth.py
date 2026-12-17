@@ -13,10 +13,10 @@ from backend.app.core.config import settings
 from backend.app.core.database import get_db
 from backend.app.core.security import (
     verify_password, get_password_hash, create_access_token,
-    create_mfa_token, verify_mfa_token, generate_secure_token, hash_token,
+    create_mfa_token, verify_mfa_token, create_refresh_token, verify_refresh_token,
+    generate_secure_token, hash_token,
     generate_otp, captcha_store, rate_limiter, TOTPHelper,
-    ip_blocklist_manager, session_revocation_manager, webauthn_helper,
-    face_lock_manager
+    ip_blocklist_manager, session_revocation_manager
 )
 from backend.app.models.models import (
     User, Staff, Student, PasswordResetToken, OTPVerification, SecurityAuditLog, UserRole
@@ -352,9 +352,50 @@ async def login(
         subject=user.email,
         extra_claims={"role": user.role, "uid": user.id}
     )
+    refresh_tok = create_refresh_token(subject=user.email)
 
     return {
         "access_token": token,
+        "refresh_token": refresh_tok,
+        "token_type": "bearer",
+        "mfa_required": False,
+        "mfa_token": None,
+        "user": UserOut.model_validate(user)
+    }
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
+
+@router.post("/refresh", response_model=LoginResponse)
+async def refresh_access_token(
+    req: RefreshTokenRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """Rotates a valid refresh token and issues a fresh access + refresh token pair."""
+    payload = verify_refresh_token(req.refresh_token)
+    if not payload:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token.")
+
+    email = payload.get("sub")
+    old_jti = payload.get("jti")
+    res = await db.execute(select(User).where(User.email == email))
+    user = res.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive.")
+
+    if old_jti:
+        session_revocation_manager.revoke_jti(old_jti)
+
+    new_access = create_access_token(
+        subject=user.email,
+        extra_claims={"role": user.role, "uid": user.id}
+    )
+    new_refresh = create_refresh_token(subject=user.email)
+    return {
+        "access_token": new_access,
+        "refresh_token": new_refresh,
         "token_type": "bearer",
         "mfa_required": False,
         "mfa_token": None,
@@ -848,11 +889,6 @@ class BlockIPRequest(BaseModel):
 class UnblockIPRequest(BaseModel):
     ip: str
 
-class PasskeyVerifyRequest(BaseModel):
-    email: str
-    challenge: str
-    credential_id: Optional[str] = None
-
 
 @router.get("/admin/security/soc-metrics")
 async def get_soc_metrics(
@@ -1015,155 +1051,4 @@ async def export_security_audit_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename=srm_security_audit_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"}
     )
-
-
-# --- Biometric / WebAuthn Passkey Endpoints ---
-
-@router.post("/passkey/login-challenge")
-async def create_passkey_challenge(
-    email: Optional[str] = None
-):
-    """Generates FIDO2 WebAuthn cryptographic challenge for biometric login."""
-    challenge = webauthn_helper.create_challenge(email)
-    return {
-        "challenge": challenge,
-        "rp": {"name": "SRM Institute of Science and Technology", "id": "localhost"},
-        "timeout": 60000
-    }
-
-
-@router.post("/passkey/login-verify")
-async def verify_passkey_biometrics(
-    req: PasskeyVerifyRequest,
-    db: AsyncSession = Depends(get_db)
-):
-    """Verifies biometric credentials (Touch ID, Face ID, Windows Hello) and signs in."""
-    if not webauthn_helper.verify_challenge(req.challenge):
-        raise HTTPException(status_code=400, detail="Biometric challenge expired or invalid.")
-
-    # Find user
-    result = await db.execute(select(User).where(User.email.ilike(req.email.strip().lower())))
-    user = result.scalar_one_or_none()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="Account not found or inactive.")
-
-    # Generate token
-    token = create_access_token(
-        subject=user.email,
-        extra_claims={"role": user.role, "uid": user.id}
-    )
-
-    await log_security_event(
-        db,
-        event_type="BIOMETRIC_LOGIN_SUCCESS",
-        severity="INFO",
-        email=user.email,
-        user_id=user.id,
-        details=f"Passwordless biometric authentication verified as {user.role}."
-    )
-    await db.commit()
-
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "mfa_required": False,
-        "user": UserOut.model_validate(user)
-    }
-
-
-# --- Face Lock Biometric Enrollment & Verification Routes ---
-
-class FaceLockEnrollRequest(BaseModel):
-    image: str
-
-class FaceLockLoginRequest(BaseModel):
-    email: Optional[str] = "admin@college.edu"
-    face_image: Optional[str] = None
-
-
-@router.post("/face-lock/enroll")
-async def enroll_admin_face_lock(
-    req: FaceLockEnrollRequest,
-    current_user = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """Stores the administrator's original face lock image."""
-    if current_user.role != "Admin":
-        raise HTTPException(status_code=403, detail="Only Administrator can enroll original Face Lock credentials.")
-    data = face_lock_manager.enroll(current_user.email, req.image)
-    await log_security_event(
-        db,
-        event_type="FACE_LOCK_ENROLLED",
-        severity="INFO",
-        email=current_user.email,
-        user_id=current_user.id,
-        details="Original biometric Face Lock credential registered and stored for Admin."
-    )
-    await db.commit()
-    return {"message": "Original face lock enrolled successfully.", "enrolled": True, "data": data}
-
-
-@router.get("/face-lock/status")
-async def get_face_lock_status(
-    email: str = "admin@college.edu"
-):
-    """Retrieves the stored face lock credential status for biometric sign-in."""
-    enrolled = face_lock_manager.get_enrolled_face(email)
-    if not enrolled:
-        return {"enrolled": False, "image": None}
-    return enrolled
-
-
-@router.post("/face-lock/verify-login")
-async def verify_face_lock_login(
-    req: FaceLockLoginRequest,
-    db: AsyncSession = Depends(get_db)
-):
-    """Verifies captured face against stored original face lock and grants instant Admin access."""
-    email = (req.email or "admin@college.edu").strip().lower()
-    result = await db.execute(select(User).where(User.email.ilike(email)))
-    user = result.scalar_one_or_none()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="Administrator account not found or disabled.")
-
-    # Strict Biometric Face Verification
-    is_match, confidence, reason = face_lock_manager.verify_face_match(user.email, req.face_image)
-    if not is_match:
-        await log_security_event(
-            db,
-            event_type="FACE_LOCK_LOGIN_FAILED",
-            severity="WARNING",
-            email=user.email,
-            user_id=user.id,
-            details=f"Biometric Face Lock rejected: {reason}"
-        )
-        await db.commit()
-        raise HTTPException(
-            status_code=401,
-            detail=f"Biometric Verification Failed: {reason}"
-        )
-
-    token = create_access_token(
-        subject=user.email,
-        extra_claims={"role": user.role, "uid": user.id}
-    )
-
-    await log_security_event(
-        db,
-        event_type="FACE_LOCK_LOGIN_SUCCESS",
-        severity="INFO",
-        email=user.email,
-        user_id=user.id,
-        details=f"Biometric Face Lock verified for Admin ({confidence}% match)."
-    )
-    await db.commit()
-
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "role": user.role,
-        "confidence": confidence,
-        "mfa_required": False,
-        "user": UserOut.model_validate(user)
-    }
 
