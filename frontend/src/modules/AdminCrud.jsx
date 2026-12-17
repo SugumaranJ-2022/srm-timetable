@@ -978,7 +978,7 @@ const AdminCrud = ({ initialSubTab, onSubTabChange }) => {
             <BookOpen className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-550 tracking-wider font-semibold">Subjects</div>
+            <div className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-550 tracking-wider">Subjects</div>
             <div className="text-xl font-extrabold text-slate-850 dark:text-white mt-0.5">{subjects.length}</div>
           </div>
         </div>

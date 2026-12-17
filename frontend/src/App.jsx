@@ -979,7 +979,7 @@ const AppContent = () => {
                         <button
                           type="submit"
                           disabled={isSubmitting}
-                          className="w-full mt-2 py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] transition-transform duration-100 cursor-pointer disabled:opacity-60"
+                          className="w-full mt-2 py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] duration-100 cursor-pointer disabled:opacity-60"
                         >
                           {isSubmitting ? 'Verifying Credentials...' : 'Sign In'}
                         </button>
@@ -1052,7 +1052,7 @@ const AppContent = () => {
                         <button
                           type="submit"
                           disabled={isSubmitting}
-                          className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] transition-transform duration-100 cursor-pointer disabled:opacity-60"
+                          className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] duration-100 cursor-pointer disabled:opacity-60"
                         >
                           {isSubmitting ? 'Verifying Code...' : 'Verify & Continue'}
                         </button>
@@ -1126,7 +1126,7 @@ const AppContent = () => {
                           <button
                             type="submit"
                             disabled={isSubmitting}
-                            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] transition-transform duration-100 cursor-pointer disabled:opacity-60"
+                            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] duration-100 cursor-pointer disabled:opacity-60"
                           >
                             {isSubmitting ? 'Dispatching Instructions...' : 'Send Reset Link'}
                           </button>
@@ -1182,7 +1182,7 @@ const AppContent = () => {
                           <button
                             type="submit"
                             disabled={isSubmitting}
-                            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] transition-transform duration-100 cursor-pointer disabled:opacity-60"
+                            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/25 active:scale-[0.98] duration-100 cursor-pointer disabled:opacity-60"
                           >
                             {isSubmitting ? 'Updating Password...' : 'Save New Password'}
                           </button>
@@ -1236,7 +1236,7 @@ const AppContent = () => {
                       </p>
                       <button
                         onClick={() => setLoginView('login')}
-                        className="w-full py-3 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/20 active:scale-[0.98] transition-transform duration-100"
+                        className="w-full py-3 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/20 active:scale-[0.98] duration-100"
                       >
                         Back to Sign In
                       </button>
@@ -1399,7 +1399,7 @@ const AppContent = () => {
 
           <button
             onClick={() => setShowWelcome(false)}
-            className="w-full py-3 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/20 active:scale-[0.98] transition-transform duration-100 flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-bold transition-all text-sm shadow-md hover:shadow-brand-500/20 active:scale-[0.98] duration-100 flex items-center justify-center gap-2"
           >
             <span>Proceed to Dashboard</span>
             <ArrowRight className="w-4 h-4" />
@@ -1473,7 +1473,7 @@ const AppContent = () => {
             className="relative w-12 h-7 rounded-full bg-slate-200/80 dark:bg-slate-900 p-1 transition-colors duration-300 border border-slate-300 dark:border-slate-800 focus:outline-none flex items-center"
           >
             <div
-              className={`absolute w-5 h-5 rounded-full bg-brand-500 dark:bg-yellow-400 shadow-sm transform transition-transform duration-300 flex items-center justify-center ${
+              className={`absolute w-5 h-5 rounded-full bg-brand-500 dark:bg-yellow-400 shadow-sm transition-transform duration-300 flex items-center justify-center ${
                 theme === 'dark' ? 'translate-x-5' : 'translate-x-0'
               }`}
             >
